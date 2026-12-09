@@ -1,0 +1,62 @@
+@font-face { font-family: 'Schibsted Grotesk'; src: url('fonts/schibsted-grotesk-latin-400-normal.woff2') format('woff2'); font-weight: 400; font-style: normal; font-display: block; }
+@font-face { font-family: 'Schibsted Grotesk'; src: url('fonts/schibsted-grotesk-latin-500-normal.woff2') format('woff2'); font-weight: 500; font-style: normal; font-display: block; }
+@font-face { font-family: 'Schibsted Grotesk'; src: url('fonts/schibsted-grotesk-latin-600-normal.woff2') format('woff2'); font-weight: 600; font-style: normal; font-display: block; }
+@font-face { font-family: 'Newsreader'; src: url('fonts/newsreader-latin-400-italic.woff2') format('woff2'); font-weight: 400; font-style: italic; font-display: block; }
+
+:root {
+  --ink: #22303f; --ink2: #46546a; --ink3: #5d6979; --ours: #e4572e; --oursDeep: #b8401f; --warn: #a8322b; --good: #2e7a58;
+  --stone-text: #f3efe6;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #e9edf0; }
+body { font-family: 'Schibsted Grotesk', system-ui, sans-serif; color: var(--ink); font-size: 14px; line-height: 1.32; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+#stage { position: fixed; inset: 0; }
+#world, #plan { position: absolute; left: 0; top: 0; }
+#plan { opacity: 0; pointer-events: none; transition: opacity .45s ease; }
+#stage.plan #plan { opacity: 1; pointer-events: auto; }
+#stage.plan #world { opacity: 0; transition: opacity .45s ease; }
+#labels, #planLabels { position: absolute; inset: 0; pointer-events: none; }
+#planLabels { display: none; }
+#stage.plan #planLabels { display: block; }
+#stage.plan #labels { display: none; }
+
+.lbl { position: absolute; left: 0; top: 0; white-space: nowrap; font-size: 14px; color: var(--ink); text-shadow: 0 0 3px rgba(246, 248, 247, .85), 0 0 1px rgba(246, 248, 247, .9); pointer-events: none; will-change: transform; }
+.lbl .sub { color: var(--ink3); }
+.lbl b { font-weight: 600; }
+.lbl b.o, .lbl .o { color: var(--oursDeep); }
+.lbl .warn { color: var(--warn); font-weight: 500; }
+.lbl .wn { font-family: 'Newsreader', serif; font-style: italic; font-size: 17px; letter-spacing: .005em; }
+.lbl .nm { font-family: 'Newsreader', serif; font-style: italic; font-size: 20px; }
+.lbl .co { font-weight: 600; font-size: 17px; }
+.lbl .hint { color: var(--oursDeep); }
+.lbl.region .wn { font-size: 24px; color: #2b3d4f; }
+.lbl.region { text-align: center; }
+.lbl.cash b { font-size: 17px; }
+.lbl.on-stone { text-shadow: 0 0 3px rgba(240, 236, 226, .9); }
+.lbl.on-dark { color: var(--stone-text); text-shadow: 0 0 3px rgba(40, 36, 48, .7); }
+.lbl.on-dark .sub { color: #d8d2c6; }
+.lbl.preset { pointer-events: auto; cursor: pointer; padding: 3px 0 3px 10px; border-left: 2px solid rgba(228, 87, 46, .55); white-space: nowrap; }
+.lbl.preset .t { font-weight: 600; color: var(--oursDeep); }
+.lbl.preset .l2 { color: var(--ink2); }
+.lbl.preset.on { border-left: 3px solid var(--ours); background: linear-gradient(90deg, rgba(255,255,255,.7), rgba(255,255,255,0)); }
+.lbl.preset.on .t::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ours); margin: 0 6px 1px 0; }
+.lbl.preset.inked { border-left: 2px solid var(--ours); }
+.lbl.preset:hover .t { text-decoration: underline; text-underline-offset: 3px; }
+.lbl.note { white-space: normal; color: var(--ink); padding-left: 9px; border-left: 2px solid rgba(34, 48, 63, .35); }
+.lbl.note.good { border-left-color: var(--good); }
+.lbl.note.bad { border-left-color: var(--warn); }
+.lbl.note.warn { border-left-color: var(--ours); }
+
+#toast { position: absolute; left: 24px; bottom: 20px; font-size: 15px; color: var(--ink); opacity: 0; transition: opacity .4s; text-shadow: 0 0 4px rgba(255,255,255,.9); }
+#toast.on { opacity: 1; }
+#sim { position: fixed; right: 18px; bottom: 12px; font-size: 14px; color: #4f5b6b; letter-spacing: .02em; text-shadow: 0 0 4px rgba(246,244,238,.95), 0 0 2px rgba(246,244,238,.95); pointer-events: none; }
+
+body.notext .lbl, body.notext #toast, body.notext #sim { visibility: hidden !important; }
+.lbl.risk .sub { color: var(--warn); }
+.lbl.small .sub { font-size: 14px; letter-spacing: .02em; }
+.lbl.region.plan .wn { font-size: 21px; }
+.lbl.region.faint .wn { color: #5f6b7a; font-size: 18px; }
+.lbl.hover { padding: 3px 0 3px 10px; border-left: 2px solid rgba(34,48,63,.45); }
+.lbl.hover .t { font-weight: 600; }
+.lbl.hover.no { border-left-color: var(--warn); }
+.lbl.hover.no .t { color: var(--warn); }

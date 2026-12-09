@@ -1,0 +1,289 @@
+# Clear Water: design
+
+*Prototype · simulated data. Every number comes from the shared sim; this document
+describes how it is shown.*
+
+## 1. Thesis
+
+The sea is real, lit by full daylight, and what the company knows is **how clear the
+water is**.
+
+- **Surveyed water** is glass. You see the actual seabed through it, with caustics
+  moving on the sand: the company has been there and measured it.
+- **Modelled water** is a guess drawn on the seabed: soft, slightly milky, shimmering in
+  bands, and wavering in place. It is also slightly *wrong*: the guessed sand bars sit a
+  little to one side of where the true ones are. As a model's accuracy rises, the veil
+  thins, the waver stops and the guess slides into register with the truth.
+- **Unknown water** is opaque, saturated deep blue. Nothing is hidden on the surface (the
+  islands, the hulls and the rivals are all there), but you cannot see down.
+
+Lantern Deep's business is turning blue water clear. Everything else (ships, GPUs,
+contracts, rivals, money) is shown by what it does to the water or where it sits on it.
+
+**The Option B trap, without text.** Renting GPUs to brute-force Bedrock makes the guess
+on Vesper Banks *more vivid and more confident*: the veil lifts, colours saturate, the
+detail sharpens, the waver stops. But it is not truer: the sand bars stay offset from the
+real ones, because no new survey data went in. Option A, by contrast, draws the Banks in
+yellow survey pencil: the future water shown actually clear, in its real place. Seen side
+by side, B looks like a crisper picture and A looks like the actual seabed. That is the
+whole argument of the decision, made of water.
+
+**Rivals see the sea differently.** Each rival hull leaves its own survey trail, and
+clicking one shows the sea *as they know it*: their clear water, our blind spots, tinted
+in their colour.
+
+## 2. Inherited assumptions this breaks
+
+From the brief's list (§4):
+
+- **5. Top-down ocean.** Replaced by a low vista from the harbour to the horizon. The
+  camera travels to stations but stays a person's height above the sea, looking out.
+- **6. Dark blue with cyan glow.** Replaced by luminous daylight: turquoise shallows,
+  ultramarine depth, white hulls, yellow for us.
+- **7. Model = progress bar.** A model is the clarity and correctness of a guessed
+  seabed, and a float on a tide staff.
+- **9. Contracts are a list.** A contract is a client's hull approaching across the water
+  and a tide staff standing in the water it concerns.
+- **8. Rivals are notifications.** Rivals are hulls working the same waters, trails you
+  can follow, and a lens that shows their knowledge.
+- **10. Exploration is fog of war.** There is no fog. The world is fully visible; what
+  is missing is *depth of sight*. Unknown water is beautiful, not hidden.
+- **4. End Turn button.** Replaced by the tide (section 5).
+- **2. A tab per system.** No tabs or panels. Each system is a place or a thing in the
+  basin; stations are camera positions, not screens.
+- **3. A top bar of numbers.** Partially broken: there is a masthead of words in the sky
+  (company, month, cash, standing), set like a ship's name on a stern, not a resource
+  bar. Runway is the fairway of buoys, not a number up there.
+
+## 3. Spatial model
+
+One invented basin, about 9.6 × 11 km, seen from Lantern Deep's harbour at the south end
+looking north. Distance from the harbour roughly follows the order in which the sim's
+regions open up.
+
+| Place | Sim region | Where | What it looks like |
+|---|---|---|---|
+| Harbour, quay, compute hall, mole and lighthouse | (company) | foreground | paved apron, hall with rack windows, drydock, cranes, village and trees on the hills |
+| Shelf North | `shelf` | the harbour's doorstep | wide turquoise shallows, mostly surveyed: glass |
+| Halde Strait | `halde` | left, between two long islands | channel with currents; Tidewatch's staff; the shipping alliance's hull |
+| Vesper Banks | `vesper` | right of centre | sand banks under turbines; the decision's water; Bedrock's guess lives here |
+| Corran Trench | `corran` | far centre | deep, barely known; the telecom cable consortium |
+| Ember Ridge | `ember` | the horizon | volcanic stacks behind a boom of red floats: closed to us until tier 3 |
+| Gannet Deep, Skerry Sound, Morrow Sill | none in the live sim | flanks | only used by the `late` demonstration state |
+
+The world is continuous. The camera flies between eight **stations** (keys 1–8 or the
+names at bottom left): Harbour (home), Compute hall, Fleet, Vesper Banks, Clients,
+Abyssal's sea (opens their lens), Ember Ridge, Fairway. A station is a viewpoint, never a
+screen: the same objects, labels and water are visible from all of them, with labels
+thinned by distance.
+
+## 4. Time without a chart
+
+Nothing in Clear Water is a timeline, bar or graph. Time is read off things on the water:
+
+- **Tide staffs (deadlines and bars).** Each contract has a striped staff standing in its
+  water, ticked every 5%. A black-and-white chequered bar marks the accuracy it needs; a yellow float is our model's current
+  accuracy there; an aubergine (or slate) float is the rival's. "Above the band" means
+  ready. During a preview, ghost floats and a translucent sleeve show where the floats will
+  be at the deadline (the sim's expected value, with low and high as the sleeve).
+- **Deadline buoys and the client's approach.** Each open contract's client is a hull
+  coming in toward its staff. Between hull and staff lies one white buoy per month left;
+  each month a buoy is passed. When the hull reaches the staff, the client decides.
+- **Runway fairway.** From the harbour mouth, a line of yellow channel buoys: one per
+  month of runway (`runway(state)`), with a part buoy for a fraction. Spending shortens the
+  fairway; income lengthens it. Previews show ghost buoys or sink the ones that would go.
+- **Training as a voyage.** A survey task is a hull on station in its water with its
+  wake; its progress in months ("currents · Halde Strait · 3 of 8") is on its label.
+- **Month and season** are words in the masthead: "Month 14 of 36 · slack water".
+
+## 5. Interaction model
+
+### The turn is a tide
+
+| Phase | What happens | The player |
+|---|---|---|
+| **Ebb** | The month's results land *in the world*: each sim event is written where it happened, at the hull, staff, hall or water concerned, using the sim's own sentence. The line in the sky counts them ("Month 15: 2 things landed", then "1 against us"). | Reads. Nothing moves the camera; you look around. |
+| **Slack** | Still water. The decision is posed as a question in the sky ("Abyssal has bid for the Vesper Banks wind siting"). | Hovers things to see futures, picks one up, commits. |
+| **Flood** | Hold to release (the lighthouse, or Space). The month runs as a 4-second time-lapse: clouds race, hulls travel, the clearing front sweeps across newly surveyed water, floats rise or fall. | Watches. |
+
+### Verbs
+
+- **Hover = see a future.** Hovering the thing that would act shows what it would do,
+  drawn on the world: the sim's `preview` for that option, in pencil and ghosts. There is
+  no A/B/C column; the three options are three objects in different places (Petrel at
+  sea, the hall on the quay, Tidewright's boat in the strait).
+- **Click = hold.** Picks the future up so it stays drawn while you fly elsewhere to look
+  at its consequences (for example, hold B and fly to the fairway).
+- **Press and hold = commit.** A ring closes around the object in about a second. Holding
+  instead of clicking makes commitment deliberate and physical, and avoids a "Confirm"
+  button.
+- **Z / Backspace = take back** (sim `undo`), until the flood.
+- **Hold the lighthouse / Space = let the month run.**
+
+### States, all on the object
+
+- **Hover:** a thin yellow ring on the water around the object, and its words.
+- **Held:** a heavier yellow ring, the label turns pale gold and reads "Holding · …". While pressing, a white arc closes around it: the commit.
+- **Locked:** Ember Ridge is behind a boom of red and white floats; hovering it says why
+  ("opens to a tier 3 Basin authority · we are tier 2").
+- **Unavailable:** Kittiwake sits in the drydock out of the water; hovering it says
+  "Unavailable: in dry dock for 1 more month".
+
+### The ten systems
+
+| # | System (brief §2) | Represented as | Reached by | Interactive now |
+|---|---|---|---|---|
+| 1 | Economic simulation | **Runway fairway** (buoys = months of runway); cash and standing in the masthead; spending shown as fairway buoys sinking in previews; rented GPUs as containers on the quay (a visible cost) | Key 8 Fairway; hover the last buoy for cash, net per month | Read; every commit changes it |
+| 2 | Progression | Tier and reputation in the masthead; **Ember Ridge's boom** stands while locked and is lifted when the sim unlocks it; the ebb writes "Lantern Deep is now a tier 3 Basin authority" at the ridge | Key 7 Ember Ridge; hover the boom | Read; follows from contracts won |
+| 3 | Exploration | **Clarity of the water** per region; unknown = opaque blue; place labels say "we know 45% of it"; closed water is fenced | Anywhere; L cycles domain lenses | Read; changes with every month surveyed |
+| 4 | Data acquisition | **Survey swaths** turning clear behind hulls; partner data drawn in coral (Tidewright's) instead of yellow; the flood's clearing front | Key 3 Fleet / 4 Banks; L lens per domain | Via the decision (A surveys, C trades) |
+| 5 | AI model development | The **guessed seabed**: veil, waver and offset shrink with `modelAccuracy`; training models make it vivid (Option B's trap); yellow floats on the tide staffs | Key 4 Vesper Banks; hover the staff | Via the decision (B trains) |
+| 6 | GPU resources | The **compute hall**: one lit window pane per owned GPU (yellow = training, blue = serving, dark = idle); **containers** on the quay for leased units; the **empty lot** for the cluster | Key 2 Compute hall | Hover B; hover, click, hold the lot to order the cluster |
+| 7 | Commercial contracts | **Client hulls** approaching over **deadline buoys** toward **tide staffs**; turbines on the Banks for the wind siting; a pennant when won or lost | Key 5 Clients; hover a staff or client hull | Read; won or lost by the sim |
+| 8 | Rival companies | **Rival hulls** (Abyssal aubergine, Tidewright coral, Meridian slate) working waters, with trails; their floats on the staffs; **their lens** shows the sea as they know it | Key 6 Abyssal's sea; click a rival hull | Lens; C is a deal with Tidewright's boat |
+| 9 | Fleet operations | **White hulls with yellow stripes**: R/V Petrel, Kittiwake (drydock), AUV Skua, glider swarm; AUVs aboard shown on the label; task and condition on hover; wakes | Key 3 Fleet; hover a hull | Petrel is option A; others show availability |
+| 10 | Turn-based decisions | **The tide** (ebb, slack, flood); the question in the sky; options as objects | Always; hold Space or the lighthouse | Hover, hold, commit, undo, flood |
+
+## 6. Identity
+
+### Palette
+
+Interface tokens (exact; `css/style.css` and `js/world.js`):
+
+| Token | Hex | Meaning |
+|---|---|---|
+| `ours` | `#f6c21c` | AUV yellow: everything that is Lantern Deep's (hull stripes, floats, survey pencil, held state, fairway buoys) |
+| `oursDeep` | `#d99a00` | our yellow in shade (cranes, hull stripe undersides) |
+| `held` | `#ffe58a` | the label of something picked up |
+| `abyssal` | `#5b2a6e` | aubergine: Abyssal Analytics (dots lighten to `#8a4aa6` on text) |
+| `tidewright` | `#f0634a` | coral: Tidewright, and partner data drawn in coral |
+| `meridian` | `#6f7f8e` | state slate: Meridian, the state survey |
+| `client` | `#f4f6f8` | client white: client hulls' rings and dots |
+| `hull` | `#f7f7f4` | white hulls in sun |
+| halo | `rgba(8,28,58,.85)` | the text halo that lets white words sit on sky or water without a panel |
+
+Water and world (shader constants in linear light, with the rendered result in daylight;
+rendered tones vary with depth, sun and haze):
+
+| Role | Shader constant (linear) | Rendered, approx. |
+|---|---|---|
+| Unknown water: ultramarine depth | `deepCol (0.020, 0.090, 0.36)` | `#5377b8` |
+| Clear water scatter | `clearScatter (0.03, 0.22, 0.36)` | turquoise shallows `#74b6c0` over sand |
+| Model veil: the milky guess | `veil (0.10, 0.40, 0.52)` | pale teal haze |
+| Absorption, clear | `(0.150, 0.034, 0.021)`: red goes first, turquoise to blue | |
+| Flood clearing front | `(1.0, 0.93, 0.62)` | warm white line |
+| Sand / pale sand | `(0.70, 0.62, 0.45)` / `(0.84, 0.78, 0.60)` | |
+| Basalt (Ember) | `(0.12, 0.11, 0.115)` | |
+| Grass, dry to lush | `(0.10, 0.21, 0.045)` to `(0.30, 0.33, 0.11)` | |
+| Sky zenith / horizon | sky shader | `#9ab8d9` / `#cad5df` |
+
+### Type
+
+One family: **Alegreya Sans** (SIL OFL; humanist, slightly calligraphic, readable on a
+moving image), weights 300, 400, 400 italic, 500, 700, 800. White on the world with a
+navy halo; no panels behind words.
+
+| Use | Size at 1920×1080 | Weight |
+|---|---|---|
+| Company name (masthead) | 34 px | 800 |
+| The question in the sky | 27 px | 800 |
+| Tide staff number | 22 px | 800 |
+| Hover title | 21 px | 700 |
+| Month line | 20 px | 700 |
+| Place names on the water | 19 px, letter-spaced 0.16em, capitals | 500 |
+| Labels, question subtitle | 18 px | 700 / 500 |
+| Station names, hint, money line | 17 px | 700 / 500 |
+| Label second lines, event text | 15–16 px | 500 |
+| "prototype · simulated data" | 15 px italic | 400 |
+
+At 1366×768 the scale steps down one notch; nothing goes below 14 px. Place names are the
+only capitals: they are set the way a chart letters water, spread across it, in a
+humanist sans (not a monospace eyebrow).
+
+### Materials and light
+
+- One sun, high and warm, ahead and to the right of the harbour view (east-north-east),
+  so the sea carries glitter and hulls are side-lit, with soft shadows; a sky-dome environment map for reflections; ACES tone mapping.
+- **Water** is a custom shader: 11 directional waves, Fresnel reflection of the sky,
+  refraction marched into a height field of the procedural seabed, Beer–Lambert
+  absorption (red goes first, so shallows are turquoise and depth turns blue), caustics on
+  the seabed, foam on shores. The knowledge textures decide, per pixel, whether you see
+  the true seabed, a guessed one or nothing.
+- **Hulls** are procedural, smooth, white with coloured boot-tops and stripes: ours
+  yellow, Abyssal aubergine, Tidewright coral, Meridian slate, clients dark container
+  ships.
+- **Land** is a height field with grass, scrub, rock and sand by slope and height; the
+  village is plaster walls and terracotta or slate roofs.
+- **Ghosts** (previews) are translucent white with a faint glow; rival ghosts use their
+  colour at half opacity.
+
+### Iconography and asset list
+
+No icon set. The only marks are drawn: a coloured dot before a name (whose it is), a
+small diamond before an event (yellow in our favour, aubergine against us, coral a warning, white neutral), the hover and hold rings on the water.
+
+All assets are authored in code (`js/props.js`, `js/stage.js`): R/V Petrel, Kittiwake,
+AUVs, glider swarm, Abyssal, Tidewright and Meridian hulls, container ships, the pilot
+boat, a shipping-lane freighter, tide staff with band, floats and sleeves, client buoys,
+fairway buoys, the Ember boom of floats, wind turbines, the compute hall with rack panes,
+leased-GPU containers, the cluster lot, the drydock, cranes, the mole and lighthouse,
+the quay apron, houses, trees, Ember's volcanic stacks with steam, clouds.
+
+### Motion
+
+- Waves and caustics always move; the harbour is never still.
+- Preview: ghosts fade in; pencil hatching draws the future clear water.
+- Commit: the ring closes, the ghost becomes solid, the course line becomes a solid
+  yellow ribbon.
+- Flood: 4.2 s per month. Clouds race overhead (the day turns over), hulls sail their
+  courses (bending around islands for long passages), the clearing front sweeps across
+  newly surveyed water, floats slide on the staffs, buoys are passed.
+- Ebb: events appear in place; nothing flies the camera.
+
+### Sound (intent; not implemented)
+
+Harbour ambience as the bed: water on the mole, halyards, gulls far off, a crane. Hover:
+a soft pencil scratch for a survey future, a low hum from the hall for compute. Commit: a
+ship's bell, once. Flood: the ambience time-lapses (wind rises and falls, the bell buoy
+rings past). Ebb: one short motif per event, major for ours, minor for against us. No
+UI clicks.
+
+## 7. What it refuses
+
+- Panels, cards, tiles, tabs, drawers, modals, floating panels over the map.
+- KPI tiles, progress bars, percentage bars, sparklines, any chart, and a chart strip
+  in the sky.
+- An A/B/C column of options, a near-black pill "End Turn" button, a Confirm button.
+- Dark navy UI, neon cyan or amber, glassmorphism, sonar rings, parchment charts,
+  monospace labels, Inter or Space Grotesk.
+- Fog of war. Unknown water is visible, just not see-through.
+- Notifications. Events are written where they happened.
+- Inventing outcomes: no number is made up. When the sim gives no number (where in a
+  region the known part lies, what a rival knows) the shape is presentation and the
+  README says so.
+
+## 8. Mechanics proposals (not built; for discussion)
+
+These are not in the sim and are not implemented. They are what the world would ask for.
+
+1. **Standing orders.** Most months the right move is "keep surveying". A standing order
+   (drawn as a hull's course with a small yellow flag on the lighthouse) would let the
+   flood run without a decision, and the slack phase would only pause when something
+   needs the player. This also answers fiddly per-asset turns.
+2. **Order quota per month.** Instead of unlimited actions, each month allows a number of
+   orders equal to the crews available (shown as people on the quay). This makes Petrel
+   vs. hall vs. a deal a real trade-off beyond cash, and fits the one-question-per-month
+   rhythm.
+3. **Assign by dragging a course.** `assign` would be drawing a course from a hull to a
+   water; the pencil preview appears as you drag. `recall` is dragging it home.
+4. **Allocate by sliding the hall's lights.** `allocate` would be a single gesture on the
+   hall's façade: drag the boundary between yellow (training) and blue (serving) panes.
+   `lease` adds or removes containers on the quay.
+5. **Bid by taking a buoy.** `bid` would be steering toward a client's deadline buoys;
+   `withdraw` turning away.
+6. **Partner deals as shared water.** `partner` would be drawn as two colours of clear
+   water touching, with the water we give tinted in their colour before commit (already
+   what option C previews).
+7. **Model confidence as a stated number.** The sim knows accuracy; a model's *claimed*
+   confidence could be separate, so the Option B trap (looks surer, is not truer) becomes
+   a mechanic and not only a picture.

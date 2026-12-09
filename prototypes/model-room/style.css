@@ -1,0 +1,49 @@
+@font-face {
+  font-family: 'Mona Sans';
+  src: url('./vendor/fonts/mona-sans-latin-standard-normal.woff2') format('woff2-variations');
+  font-weight: 200 900; font-stretch: 75% 125%; font-style: normal; font-display: block;
+}
+:root {
+  --ink: #1a1d24; --ink-2: #383c44; --paper: #f4f2ee; --cobalt: #2a55e8; --cobalt-ink: #1d3fb4;
+  --abyssal: #16171a; --tide: #0f8a58; --meridian: #b8861a; --warn: #b4441c;
+}
+html, body { margin: 0; height: 100%; overflow: hidden; background: #cfcac1; }
+canvas#view { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+#labels { position: fixed; inset: 0; pointer-events: none; font-family: 'Mona Sans', system-ui, sans-serif; color: var(--ink); }
+#mark { position: fixed; right: 18px; bottom: 12px; font: 400 14px/1 'Mona Sans', sans-serif; color: rgba(26,29,36,0.86); letter-spacing: 0.01em; pointer-events: none; text-shadow: 0 0 3px rgba(242,239,233,0.9), 0 0 8px rgba(242,239,233,0.7); }
+body.notext #labels, body.notext #mark { display: none; }
+
+/* ---- type set against the room: no boxes, no leaders; a soft halo of the room's own light keeps it legible ---- */
+.lab {
+  position: absolute; left: 0; top: 0; white-space: nowrap; will-change: transform;
+  font-size: 16px; line-height: 1.25; font-weight: 520; font-stretch: 96%; letter-spacing: 0.005em;
+  color: var(--ink);
+  text-shadow: 0 0 1px rgba(242,239,233,1), 0 0 3px rgba(242,239,233,1), 0 0 6px rgba(242,239,233,0.95), 0 0 12px rgba(242,239,233,0.85), 0 0 22px rgba(242,239,233,0.6);
+  font-variant-numeric: tabular-nums;
+}
+.lab b { font-weight: 640; }
+.lab .sub { display: block; font-size: 14px; font-weight: 480; color: var(--ink-2); margin-top: 1px; }
+.lab .cob { color: var(--cobalt-ink); }
+.lab.co b { font-size: 18px; font-weight: 700; font-stretch: 112%; letter-spacing: 0.01em; }
+.lab.cash .num { display: block; font-size: 30px; line-height: 1.05; font-weight: 620; font-stretch: 86%; letter-spacing: -0.01em; }
+.lab.cash .num.down { color: #8d3b1c; }
+.lab.cash.proj .num { color: var(--cobalt-ink); }
+.lab.proj { color: var(--cobalt-ink); }
+.lab.proj .sub { color: #3c57a8; }
+.lab.riv { color: var(--abyssal); }
+.lab.warn b { color: var(--warn); }
+.lab.quiet { color: var(--ink-2); }
+.lab.prop { color: #2c3f86; }
+.lab.prop .sub { color: #5a6892; font-size: 14px; letter-spacing: 0.02em; }
+.lab.hint { font-size: 14px; font-weight: 450; color: var(--ink-2); letter-spacing: 0.02em; }
+.lab.note { max-width: 360px; white-space: normal; text-align: center; font-size: 16px; font-weight: 560; }
+.lab.note.good { color: #17406e; }
+.lab.note.bad, .lab.note.warn { color: #7a2d12; }
+.lab.state.off b, .lab.state.lock b { color: var(--ink-2); }
+.lab.region .row { display: flex; justify-content: space-between; gap: 18px; font-size: 14px; font-weight: 450; color: var(--ink-2); min-width: 190px; }
+.lab.region .row .v { color: var(--ink); font-weight: 560; }
+/* smaller screens: the room shrinks, the type must not crowd it */
+@media (max-width: 1500px) {
+  .lab.cash .num { font-size: 24px; }
+  .lab.co b { font-size: 17px; }
+}

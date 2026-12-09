@@ -1,0 +1,76 @@
+@font-face { font-family: 'Alegreya Sans'; font-weight: 300; font-style: normal; src: url(../fonts/alegreya-sans-latin-300-normal.woff2) format('woff2'); }
+@font-face { font-family: 'Alegreya Sans'; font-weight: 400; font-style: normal; src: url(../fonts/alegreya-sans-latin-400-normal.woff2) format('woff2'); }
+@font-face { font-family: 'Alegreya Sans'; font-weight: 400; font-style: italic; src: url(../fonts/alegreya-sans-latin-400-italic.woff2) format('woff2'); }
+@font-face { font-family: 'Alegreya Sans'; font-weight: 500; font-style: normal; src: url(../fonts/alegreya-sans-latin-500-normal.woff2) format('woff2'); }
+@font-face { font-family: 'Alegreya Sans'; font-weight: 700; font-style: normal; src: url(../fonts/alegreya-sans-latin-700-normal.woff2) format('woff2'); }
+@font-face { font-family: 'Alegreya Sans'; font-weight: 800; font-style: normal; src: url(../fonts/alegreya-sans-latin-800-normal.woff2) format('woff2'); }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #8fc3ea; }
+canvas#gl { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+
+/* ---------------------------------------------------------------- words on the world */
+body { font-family: 'Alegreya Sans', sans-serif; color: #fff; -webkit-font-smoothing: antialiased; }
+#labels, #hud { position: fixed; inset: 0; pointer-events: none; }
+.notext #labels, .notext #hud { display: none; }
+:root {
+  --ours: #f6c21c; --abyssal: #5b2a6e; --tidewright: #f0634a; --meridian: #6f7f8e; --client: #f4f6f8;
+  --halo: 0 0 2px rgba(8, 28, 58, 0.85), 0 1px 3px rgba(8, 28, 58, 0.7), 0 0 12px rgba(8, 28, 58, 0.45);
+}
+.lbl { position: absolute; left: 0; top: 0; white-space: nowrap; text-align: center; text-shadow: var(--halo); line-height: 1.12; will-change: transform; }
+.lbl b { display: block; font-weight: 700; font-size: 18px; letter-spacing: 0.005em; }
+.lbl span { display: block; font-weight: 500; font-size: 15px; opacity: 0.96; margin-top: 1px; }
+.lbl.small b { font-size: 16px; }
+.lbl.place b { font-weight: 500; font-size: 19px; letter-spacing: 0.16em; text-transform: uppercase; color: rgba(255, 255, 255, 0.94); }
+.lbl.place span { font-style: italic; font-weight: 400; font-size: 15px; }
+.lbl.ours b::before, .lbl.abyssal b::before, .lbl.tidewright b::before, .lbl.meridian b::before, .lbl.client b::before {
+  content: ''; display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin: 0 7px 1px 0; vertical-align: middle;
+  box-shadow: 0 0 0 1.5px rgba(8, 28, 58, 0.55);
+}
+.lbl.ours b::before { background: var(--ours); }
+.lbl.abyssal b::before { background: #8a4aa6; }
+.lbl.tidewright b::before { background: var(--tidewright); }
+.lbl.meridian b::before { background: #9aabbb; }
+.lbl.client b::before { background: transparent; box-shadow: inset 0 0 0 2.5px #fff, 0 0 0 1.5px rgba(8, 28, 58, 0.55); }
+.lbl.staffnum { text-align: left; }
+.lbl.staffnum b { font-size: 22px; font-weight: 800; }
+.lbl.staffnum span { font-size: 15px; }
+.lbl.event { white-space: normal; width: 300px; text-align: left; }
+.lbl.event b { font-size: 17px; font-weight: 700; line-height: 1.18; padding-left: 16px; position: relative; }
+.lbl.event b::before { content: ''; position: absolute; left: 0; top: 5px; width: 10px; height: 10px; border-radius: 2px; transform: rotate(45deg); background: #fff; box-shadow: 0 0 0 1.5px rgba(8, 28, 58, 0.6); }
+.lbl.event.good b::before { background: var(--ours); }
+.lbl.event.bad b::before { background: #8a4aa6; }
+.lbl.event.warn b::before { background: var(--tidewright); }
+.lbl.hover b { font-size: 21px; font-weight: 800; }
+.lbl.hover span { font-size: 16px; }
+.lbl.locked b { color: #ffd9d3; }
+.lbl.unavailable span { color: #ffd2c9; font-weight: 700; }
+
+/* ---------------------------------------------------------------- the masthead, the question, the shore strip */
+#mast { position: absolute; left: 34px; top: 26px; text-shadow: var(--halo); }
+#mast .name { font-weight: 800; font-size: 34px; letter-spacing: 0.01em; line-height: 1; }
+#mast .name::before { content: ''; display: inline-block; width: 16px; height: 16px; background: var(--ours); border-radius: 50%; margin-right: 10px; vertical-align: 3px; box-shadow: 0 0 0 2px rgba(8, 28, 58, 0.45); }
+#mast .when { font-weight: 700; font-size: 20px; margin-top: 8px; }
+#mast .money { font-weight: 500; font-size: 17px; margin-top: 4px; }
+#mast .sim { font-style: italic; font-size: 15px; margin-top: 6px; opacity: 0.92; }
+#ask { position: absolute; left: 50%; top: 28px; transform: translateX(-50%); width: min(980px, 58vw); text-align: center; text-shadow: var(--halo); }
+#ask .h { font-weight: 800; font-size: 27px; line-height: 1.1; }
+#ask .s { font-weight: 500; font-size: 18px; line-height: 1.3; margin-top: 7px; }
+#strip { position: absolute; left: 30px; bottom: 22px; display: flex; gap: 22px; text-shadow: var(--halo); pointer-events: auto; }
+#strip a { font-weight: 700; font-size: 17px; cursor: pointer; padding-bottom: 4px; border-bottom: 3px solid transparent; }
+#strip a i { font-style: normal; font-weight: 500; opacity: 0.8; margin-right: 6px; font-size: 15px; }
+#strip a.on { border-bottom-color: var(--ours); }
+#hint { position: absolute; right: 30px; bottom: 24px; display: flex; gap: 26px; align-items: center; font-weight: 700; font-size: 17px; text-shadow: var(--halo); }
+#hint .lens { font-weight: 500; }
+#hint .ring { display: inline-block; width: 22px; height: 22px; border-radius: 50%; margin-right: 9px; vertical-align: -5px;
+  background: conic-gradient(var(--ours) var(--p, 0deg), rgba(255, 255, 255, 0.35) 0); -webkit-mask: radial-gradient(circle, transparent 6px, #000 7px); mask: radial-gradient(circle, transparent 6px, #000 7px);
+  box-shadow: 0 0 0 1px rgba(8, 28, 58, 0.4); }
+@media (max-width: 1500px) {
+  #ask { width: min(700px, 48vw); left: 56%; top: 24px; }
+  #ask .h { font-size: 23px; } #ask .s { font-size: 16px; }
+  #strip { gap: 14px; } #strip a { font-size: 15px; } #strip a i { font-size: 14px; }
+  #hint { font-size: 15px; gap: 16px; }
+  #mast .name { font-size: 28px; } #mast .when { font-size: 17px; } #mast .money { font-size: 15px; } #mast .sim { font-size: 14px; }
+  .lbl b { font-size: 16px; } .lbl span { font-size: 14px; } .lbl.place b { font-size: 16px; } .lbl.place span { font-size: 14px; }
+  .lbl.staffnum b { font-size: 18px; } .lbl.event { width: 250px; } .lbl.event b { font-size: 15px; } .lbl.hover b { font-size: 18px; } .lbl.hover span { font-size: 14px; }
+}
+#ask .s em { font-style: italic; font-weight: 500; }
+.lbl.held b { color: #ffe58a; }
