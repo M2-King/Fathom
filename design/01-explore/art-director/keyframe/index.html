@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FATHOM · Soundings · key frame</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-choice="">
+<div id="stage">
+  <svg id="world" viewBox="0 0 1920 1080" width="1920" height="1080" aria-label="Lantern Deep's basin, moon 14"></svg>
+
+  <!-- The company's ledger, set into the bedrock under its home shore -->
+  <section id="ledger" class="inscribed">
+    <h1 class="co">Lantern Deep</h1>
+    <p class="co-sub">Regional operator &middot; tier 2 of 5 &middot; standing 62</p>
+    <div class="cash"><span class="cash-n" id="cashN">4.82</span><span class="cash-u">M</span></div>
+    <p class="flow"><span class="in">+0.48 in</span> <span class="out">&minus;0.61 out</span> last moon</p>
+    <p class="flow-sub">fleet 0.27 &middot; compute 0.22 &middot; crew &amp; ops 0.12</p>
+    <p class="runway">Cash lasts <b id="runwayN">7 moons</b>, to moon <span id="runwayEnd">21</span></p>
+  </section>
+
+  <!-- The decision, set into the bedrock under Vesper Banks -->
+  <section id="decision" class="inscribed">
+    <p class="d-client">Wind consortium bid &middot; rival bidder <i class="abyssal">Abyssal Analytics</i></p>
+    <h2 class="d-title"><i>Vesper Banks</i> wind siting</h2>
+    <p class="d-terms"><b id="payN">2.6M</b> and an upkeep contract, if <i>Bedrock</i> and <i>Tidewatch</i> both reach 80% over the Banks by <b>moon 17</b>. <i>Bedrock</i> is short of seabed data.</p>
+    <ol class="opts" id="opts">
+      <li data-opt="a" tabindex="0">
+        <span class="o-k">A</span>
+        <span class="o-h">Send <i>Petrel</i> to the Banks for two moons</span>
+        <span class="o-c">Bedrock 84% in time. The Halde survey stalls and Tidewatch slips to 79% before the shipping renewal.</span>
+      </li>
+      <li data-opt="b" tabindex="0">
+        <span class="o-k">B</span>
+        <span class="o-h">Lease 32 more units and retrain</span>
+        <span class="o-c">&minus;0.42M at spot price for Bedrock 79&ndash;82%, unproven. Cash lasts 5 moons.</span>
+      </li>
+      <li data-opt="c" tabindex="0">
+        <span class="o-k">C</span>
+        <span class="o-h">Trade with <i class="tidewright">Tidewright</i></span>
+        <span class="o-c">Your Halde currents for their Banks samples. Bedrock 83%, cheaply; they take 25% of the payout and a foothold in your best water.</span>
+      </li>
+    </ol>
+    <p class="d-commit" id="commitHint">Choose a way to see the Banks. The month passes when you let the moon go.</p>
+  </section>
+
+  <p id="proto">prototype &middot; simulated data</p>
+</div>
+<script type="module" src="main.js"></script>
+</body>
+</html>
