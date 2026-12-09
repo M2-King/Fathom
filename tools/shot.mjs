@@ -12,6 +12,8 @@
 //   {"press": "Enter"}                    {"type": ["selector", "text"]}
 //   {"mouse": [x, y]}                     {"mouseClick": [x, y]}
 //   {"wheel": [dx, dy]}                   {"wait": 500}
+//   {"drag": [x1, y1, x2, y2]}            {"down": [x, y]} / {"up": true}   (press-and-hold)
+//   {"keydown": "Space"} / {"keyup": "Space"}                               (hold a key)
 //   {"eval": "js expression run in page"}
 //
 // Prints page console errors and failed requests so broken prototypes are obvious.
@@ -77,6 +79,11 @@ async function runSteps(steps = []) {
     else if (s.mouse) await page.mouse.move(s.mouse[0], s.mouse[1], { steps: 8 });
     else if (s.mouseClick) await page.mouse.click(s.mouseClick[0], s.mouseClick[1]);
     else if (s.wheel) await page.mouse.wheel(s.wheel[0], s.wheel[1]);
+    else if (s.drag) { await page.mouse.move(s.drag[0], s.drag[1]); await page.mouse.down(); await page.mouse.move(s.drag[2], s.drag[3], { steps: 16 }); await page.mouse.up(); }
+    else if (s.down) { await page.mouse.move(s.down[0], s.down[1]); await page.mouse.down(); }
+    else if (s.up) await page.mouse.up();
+    else if (s.keydown) await page.keyboard.down(s.keydown);
+    else if (s.keyup) await page.keyboard.up(s.keyup);
     else if (s.wait) await page.waitForTimeout(s.wait);
     else if (s.eval) await page.evaluate(s.eval);
   }
