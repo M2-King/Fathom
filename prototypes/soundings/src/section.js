@@ -134,14 +134,18 @@ export function gpPosterior(ss, prior, sdAt, obs, truthAt, priorAtS, land) {
     const y = new Float64Array(M); for (let i = 0; i < M; i++) y[i] = truthAt(obs[i]) - priorAtS(obs[i]);
     alpha = cholSolve(L, M, y);
   }
-  const Ks = (s) => { const v = new Float64Array(M); for (let i = 0; i < M; i++) v[i] = k(s, obs[i]); return v; };
+  const sdObs = new Float64Array(M); for (let i = 0; i < M; i++) sdObs[i] = sdAt(obs[i]); const inv2l2 = 1 / (2 * ELL * ELL);
+  const Ks = (s) => { const v = new Float64Array(M); const a = sdAt(s); for (let i = 0; i < M; i++) { const d = s - obs[i]; v[i] = a * sdObs[i] * Math.exp(-d * d * inv2l2); } return v; };
+  // posterior variance needs only the forward half of the solve: k** - |L^-1 k*|^2
+  const fwd = new Float64Array(M);
+  const quad = (b) => { let q = 0; for (let i = 0; i < M; i++) { let s2 = b[i]; const row = i * M; for (let k2 = 0; k2 < i; k2++) s2 -= L[row + k2] * fwd[k2]; const yi = s2 / L[row + i]; fwd[i] = yi; q += yi * yi; } return q; };
   const KsCache = [];
   for (let j = 0; j < n; j++) {
     const ksj = Ks(ss[j]); KsCache.push(ksj);
     let m = prior[j]; if (M) for (let i = 0; i < M; i++) m += ksj[i] * alpha[i];
     mean[j] = land[j] > 0 ? 0 : Math.max(2, m);
     // posterior sd
-    let v = sdAt(ss[j]) ** 2; if (M) { const w = cholSolve(L, M, ksj); for (let i = 0; i < M; i++) v -= ksj[i] * w[i]; }
+    let v = sdAt(ss[j]) ** 2; if (M) v -= quad(ksj);
     post[j] = Math.sqrt(Math.max(0, v));
   }
   // posterior deviation draws (Matheron's rule): f_post - mean = f - K*S K^-1 f(S)
