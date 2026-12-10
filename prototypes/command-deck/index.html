@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>FATHOM — Command Deck prototype</title>
+<meta name="claude:search" content="FATHOM command deck: primary management screen prototype">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="chart"></canvas>
+
+<!-- ============ MAP LAYER (units, routes, places) ============ -->
+<svg id="world" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <radialGradient id="beacon"><stop offset="0" stop-color="#ef7a4f" stop-opacity=".35"/><stop offset="1" stop-color="#ef7a4f" stop-opacity="0"/></radialGradient>
+    <radialGradient id="rivalGlow"><stop offset="0" stop-color="#7b7fb8" stop-opacity=".25"/><stop offset="1" stop-color="#7b7fb8" stop-opacity="0"/></radialGradient>
+    <symbol id="ship" viewBox="-14 -14 28 28"><path d="M0-11 7 6 0 2-7 6Z"/></symbol>
+  </defs>
+
+  <!-- place names -->
+  <g class="place">
+    <text x="372" y="372">Shelf North</text>
+    <text x="352" y="640" transform="rotate(-72 352 640)">Halde Strait</text>
+    <text x="1062" y="512">Vesper Banks</text>
+    <text x="1010" y="842" class="deep">Corran Trench</text>
+    <text x="1250" y="196" class="locked">Ember Ridge</text>
+  </g>
+  <g class="place-sub">
+    <text x="372" y="390">charted · 92%</text>
+    <text x="1062" y="530">contested · 61% charted</text>
+    <text x="1010" y="860">barely known · 18%</text>
+    <text x="1250" y="214">opens at tier III</text>
+  </g>
+
+  <!-- home port -->
+  <g class="port" transform="translate(268 296)">
+    <circle r="5.5"/><text x="12" y="4">Port Calloway</text>
+  </g>
+
+  <!-- planned route: option A preview -->
+  <path class="route" d="M440 700 C392 590 470 470 640 452 S 960 450 1080 452"/>
+  <g class="route-tag" transform="translate(720 446)">
+    <rect x="-56" y="-14" width="112" height="28" rx="14"/>
+    <text y="5">2 months · seabed</text>
+  </g>
+
+  <!-- contract beacon at Vesper Banks -->
+  <g class="contract-pin" transform="translate(1118 438)">
+    <circle r="78" fill="url(#beacon)"/>
+    <circle class="ring" r="34"/><circle class="ring r2" r="52"/>
+    <g class="pin"><circle r="15"/><path d="M-5 0h10M0-5v10" /></g>
+  </g>
+
+  <!-- rival: Abyssal survey ship -->
+  <g class="rival" transform="translate(1290 360)">
+    <circle r="44" fill="url(#rivalGlow)"/>
+    <use href="#ship" x="-12" y="-12" width="24" height="24" transform="rotate(-110)"/>
+    <text x="18" y="-8">Abyssal Analytics</text><text x="18" y="8" class="small">surveying the Banks</text>
+  </g>
+  <g class="rival dim" transform="translate(1310 800)">
+    <use href="#ship" x="-10" y="-10" width="20" height="20" transform="rotate(80)"/>
+    <text x="16" y="5" class="small">Meridian Hydrographic</text>
+  </g>
+
+  <!-- own units -->
+  <g class="unit docked" transform="translate(326 316)">
+    <use href="#ship" x="-11" y="-11" width="22" height="22" transform="rotate(130)"/>
+  </g>
+  <g class="gliders">
+    <circle cx="512" cy="300" r="2.6"/><circle cx="534" cy="318" r="2.6"/><circle cx="556" cy="296" r="2.6"/>
+    <circle cx="498" cy="334" r="2.6"/><circle cx="548" cy="342" r="2.6"/><circle cx="576" cy="324" r="2.6"/>
+    <circle cx="524" cy="276" r="2.6"/><circle cx="586" cy="350" r="2.6"/>
+  </g>
+  <g class="unit selected" transform="translate(440 700)">
+    <circle class="halo" r="24"/>
+    <use href="#ship" x="-13" y="-13" width="26" height="26" transform="rotate(48)"/>
+  </g>
+  <g class="unit warn" transform="translate(1196 836)">
+    <circle class="warn-ring" r="16"/>
+    <circle r="5"/>
+  </g>
+</svg>
+
+<!-- hover card for Petrel -->
+<div class="tip" style="left:468px; top:724px">
+  <div class="tip-h"><b>R/V Petrel</b><span class="pill teal">Surveying</span></div>
+  <div class="tip-r"><span>Halde Strait currents</span><span>month 3 of 4</span></div>
+  <div class="tip-r"><span>Carrying</span><span>AUV Wren, AUV Tern</span></div>
+  <div class="tip-r"><span>Upkeep</span><span>0.09M / month</span></div>
+</div>
+
+<!-- ============ TOP BAR ============ -->
+<header class="top glass">
+  <div class="brand">
+    <svg class="crest" viewBox="0 0 40 40"><circle cx="20" cy="20" r="19"/><path d="M14 13h12M16 13v-2.5h8V13M15 13l-1 12h12l-1-12M14 25h12l-1.5 4h-9z"/><path class="flame" d="M20 23c-2.2-1.6-2-4 0-6.5 2 2.5 2.2 4.9 0 6.5z"/></svg>
+    <div>
+      <div class="co">Lantern Deep</div>
+      <div class="co-sub">Regional operator · Tier II</div>
+    </div>
+  </div>
+
+  <div class="stats">
+    <div class="stat">
+      <span class="k">Credits</span>
+      <span class="v">4.82<small>M</small></span>
+      <span class="d neg">−0.13 / mo</span>
+    </div>
+    <div class="stat">
+      <span class="k">Reputation</span>
+      <span class="v">62</span>
+      <span class="d pos">+1</span>
+    </div>
+    <div class="stat">
+      <span class="k">Compute</span>
+      <span class="v">64<small>GPU</small></span>
+      <span class="bar3"><i style="flex:40" class="t"></i><i style="flex:20" class="s"></i><i style="flex:4" class="i"></i></span>
+    </div>
+    <div class="stat">
+      <span class="k">Market share</span>
+      <span class="v">14<small>%</small></span>
+      <span class="d">4th of 4</span>
+    </div>
+  </div>
+
+  <div class="turn">
+    <div class="season">
+      <div class="month">Month <b>14</b> <span>of 36</span></div>
+      <div class="ticks"><i style="width:38.9%"></i><em style="left:47.2%"></em></div>
+    </div>
+    <button class="end">End month<svg viewBox="0 0 16 16"><path d="M5 3l5 5-5 5"/></svg></button>
+  </div>
+</header>
+
+<!-- ============ NAV RAIL ============ -->
+<nav class="rail glass">
+  <a class="on"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M15.5 8.5 13 13l-4.5 2.5L11 11z"/></svg><span>Chart</span></a>
+  <a><svg viewBox="0 0 24 24"><path d="M3.5 15h17l-2.6 4.5H6.1z"/><path d="M7 15V9.5h6.5L16 13v2M10 9.5V5.5"/></svg><span>Fleet</span></a>
+  <a><svg viewBox="0 0 24 24"><path d="M12 4l8 4-8 4-8-4z"/><path d="M4 12l8 4 8-4M4 16l8 4 8-4"/></svg><span>Data</span></a>
+  <a><svg viewBox="0 0 24 24"><circle cx="6" cy="7" r="2.3"/><circle cx="18" cy="7" r="2.3"/><circle cx="12" cy="17" r="2.3"/><path d="M8 8.2l2.9 6.6M16 8.2l-2.9 6.6M8.3 7h7.4"/></svg><span>Models</span></a>
+  <a><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9.5" y="9.5" width="5" height="5" rx=".8"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"/></svg><span>Compute</span></a>
+  <a class="hover"><svg viewBox="0 0 24 24"><path d="M6 3.5h9l3.5 3.5v13.5H6z"/><path d="M9 9h6M9 12.5h6M9 16h3"/></svg><span>Contracts</span><b class="badge">2</b></a>
+  <a><svg viewBox="0 0 24 24"><path d="M5.5 21V4"/><path d="M5.5 4.5h11l-2.2 4 2.2 4h-11"/></svg><span>Rivals</span></a>
+  <div class="sep"></div>
+  <a><svg viewBox="0 0 24 24"><path d="M12 3l7 4v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V7z"/><path d="M9 12l2 2 4-4"/></svg><span>Company</span></a>
+</nav>
+
+<!-- map tools -->
+<div class="layers glass">
+  <button class="on">Depth</button><button>Coverage</button><button>Currents</button><button>Claims</button>
+</div>
+
+<!-- ============ DECISION PANEL ============ -->
+<aside class="panel glass">
+  <div class="eyebrow"><span class="dot"></span>Open bid · closes in 3 months</div>
+  <h1>Vesper Banks Offshore Wind Siting</h1>
+  <div class="client">Vesper Wind Consortium</div>
+
+  <div class="facts">
+    <div><span>Payout</span><b>2.60M</b></div>
+    <div><span>Follow-on</span><b>0.12M <small>/ mo</small></b></div>
+    <div><span>Bidding against</span><b class="rival-name"><i></i>Abyssal</b></div>
+  </div>
+
+  <h2>Requirements</h2>
+  <div class="req">
+    <div class="req-h"><span>Bedrock <em>seabed classifier</em></span><span class="num">74% <i>→</i> <b class="pos">84%</b></span></div>
+    <div class="meter"><i class="rv" style="left:81%; width:3%"></i><i class="now" style="width:74%"></i><i class="gain" style="left:74%; width:10%"></i><em style="left:80%"></em></div>
+    <div class="rv-line"><i></i>Abyssal expected at 81–84% · highest accuracy wins</div>
+  </div>
+  <div class="req">
+    <div class="req-h"><span>Tidewatch <em>current forecaster</em></span><span class="num">81% <i>→</i> <b class="neg">79%</b></span></div>
+    <div class="meter"><i class="now" style="width:79%"></i><i class="loss" style="left:79%; width:2%"></i><em style="left:80%"></em></div>
+    <div class="warn-line">Halde shipping renewal (month 18) needs 80%</div>
+  </div>
+
+  <h2>Approach</h2>
+  <div class="opts">
+    <div class="opt sel">
+      <div class="opt-h"><span class="key">A</span><b>Divert R/V Petrel</b><span class="cost">no cost</span></div>
+      <p>Two months of seabed survey on the Banks. The Halde current survey stalls.</p>
+      <div class="chips"><span class="chip pos">Bedrock 84%</span><span class="chip neg">Tidewatch 79%</span></div>
+    </div>
+    <div class="opt hov">
+      <div class="opt-h"><span class="key">B</span><b>Lease 32 GPUs</b><span class="cost neg">−0.42M</span></div>
+      <p>Brute-force retrain on existing data at today's inflated spot price.</p>
+      <div class="chips"><span class="chip amb">Bedrock 79–82%</span><span class="chip">3 months</span></div>
+    </div>
+    <div class="opt">
+      <div class="opt-h"><span class="key">C</span><b>Trade data with Tidewright</b><span class="cost">−25% payout</span></div>
+      <p>Swap Halde current data for their Vesper seabed samples.</p>
+      <div class="chips"><span class="chip pos">Bedrock ≈83%</span><span class="chip neg">Rival grows</span></div>
+    </div>
+  </div>
+
+  <div class="commit">
+    <div class="proj"><span>If won, credits by month 17</span><b>6.95M</b></div>
+    <button class="go">Commit order</button>
+  </div>
+</aside>
+
+<!-- ============ ASSET TRAY ============ -->
+<section class="tray glass">
+  <div class="tray-col">
+    <div class="tray-h">Fleet <span>4 assets · 0.31M / mo</span></div>
+    <div class="cards">
+      <div class="card sel">
+        <svg class="art" viewBox="0 0 120 40"><path class="hull" d="M6 26h104l-7 9H16z"/><path class="sup" d="M30 26V16h26l6 5v5z"/><path class="sup2" d="M40 16v-6h10v6"/><path class="line" d="M86 26 96 10M96 10l4 16M45 10V4"/><circle class="win" cx="36" cy="20" r="1.6"/><circle class="win" cx="42" cy="20" r="1.6"/><circle class="win" cx="48" cy="20" r="1.6"/><path class="wl" d="M0 33h120"/></svg>
+        <div class="nm">Petrel</div><div class="ds">Survey vessel</div>
+        <div class="st"><span class="pill teal">Surveying</span><span class="next">→ Vesper</span></div>
+      </div>
+      <div class="card">
+        <svg class="art" viewBox="0 0 120 40"><path class="hull" d="M12 26h96l-6 9H20z"/><path class="sup" d="M34 26V17h22l5 4v5z"/><path class="line" d="M82 26 90 13M90 13l3 13M44 17v-7"/><circle class="win" cx="40" cy="21" r="1.6"/><circle class="win" cx="46" cy="21" r="1.6"/><path class="wl" d="M0 33h120"/></svg>
+        <div class="nm">Kittiwake</div><div class="ds">Survey vessel</div>
+        <div class="st"><span class="pill grey">In dock · 1 mo</span></div>
+      </div>
+      <div class="card">
+        <svg class="art" viewBox="0 0 120 40"><g class="glider"><path d="M20 18h22l4 2-4 2H20z"/><path d="M28 18l4-6 3 6M28 22l4 6 3-6"/></g><g class="glider" transform="translate(44 6)"><path d="M20 18h22l4 2-4 2H20z"/><path d="M28 18l4-6 3 6M28 22l4 6 3-6"/></g><g class="glider" transform="translate(30 -8) scale(.8)"><path d="M20 18h22l4 2-4 2H20z"/></g></svg>
+        <div class="nm">Glider swarm</div><div class="ds">12 gliders</div>
+        <div class="st"><span class="pill teal">Shelf North</span></div>
+      </div>
+      <div class="card">
+        <svg class="art" viewBox="0 0 120 40"><path class="hull" d="M24 18h60c8 0 12 2 12 3s-4 3-12 3H24l-6-3z"/><path class="line" d="M24 18l-5-5M24 24l-5 5M60 18v-5h6v5"/><path class="wl" d="M0 35h120" opacity=".4"/></svg>
+        <div class="nm">AUV Skua</div><div class="ds">Autonomous sub</div>
+        <div class="st"><span class="pill amb">Signal weak</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="tray-div"></div>
+  <div class="tray-col models">
+    <div class="tray-h">Models <span>serving 2 contracts</span></div>
+    <div class="mrow"><div class="model"><svg viewBox="0 0 44 44"><circle class="tr" cx="22" cy="22" r="18"/><circle class="fg " cx="22" cy="22" r="18" stroke-dasharray="91.6 113.1" transform="rotate(-90 22 22)"/><text x="22" y="26.5">81</text></svg><b>Tidewatch</b><span>v3 · currents · 2 clients</span></div><div class="model"><svg viewBox="0 0 44 44"><circle class="tr" cx="22" cy="22" r="18"/><circle class="fg train" cx="22" cy="22" r="18" stroke-dasharray="83.7 113.1" transform="rotate(-90 22 22)"/><text x="22" y="26.5">74</text></svg><b>Bedrock</b><span>training · 6 of 10</span></div><div class="model"><svg viewBox="0 0 44 44"><circle class="tr" cx="22" cy="22" r="18"/><circle class="fg idle" cx="22" cy="22" r="18" stroke-dasharray="72.4 113.1" transform="rotate(-90 22 22)"/><text x="22" y="26.5">64</text></svg><b>Shoal</b><span>v1 · fish stock</span></div></div>
+  </div>
+</section>
+
+<div class="proto">Prototype · simulated data</div>
+
+<script type="module">
+  import { drawChart } from './map.js';
+  await document.fonts.ready;
+  drawChart(document.getElementById('chart'));
+  document.body.classList.add('ready');
+</script>
+</body>
+</html>
