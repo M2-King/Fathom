@@ -2,7 +2,7 @@
 
 Independent Design Critic. Directions reviewed: `soundings`, `model-room`, `clear-water`.
 
-I opened every shipped shot of all three directions and judged them from the pixels, measured against the mandate in `design/00-brief.md` §1. I also rendered extra frames where the shipped set could not answer a question. My renders are in `design/03-review/renders/panel/critic-*.png`:
+I opened every shipped shot of all three directions and judged them from the pixels, measured against the mandate in `design/00-brief.md` §1. I also rendered extra frames where the shipped set could not answer a question. My renders are in `design/03-review/renders/panel/critic-*.jpg`:
 
 - `critic-mr-notext-overview.jpg` and `critic-cw-notext-overview.jpg`: true do-nothing overviews with no text. In Model Room and Clear Water the shipped `notext.png` is preview A, as their READMEs say, so it cannot serve as a baseline.
 - `critic-cw-camtest-previewA-notext.jpg` and `critic-cw-camtest-resolved17.jpg`: Clear Water with its home camera pushed forward (`&cam=-120,330,900,-80,0,-2600`) so the quay and hall leave the frame.

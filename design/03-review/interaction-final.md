@@ -10,7 +10,7 @@ What I did:
   - The Model Room: 3 sessions, at about 1.7 s a frame under SwiftShader.
   - Clear Water: 2 sessions, at about 0.9 s a frame.
 - **Each session:** I found the month's question, previewed A, B and C, committed, let two months resolve, visited the systems, then pushed the game on to month 25–32 to see what a long session leaves on screen.
-- **Renders:** 12 files in `design/03-review/renders/panel/interaction-designer-*.png`, listed at the end.
+- **Renders:** 12 files in `design/03-review/renders/panel/interaction-designer-*.jpg`, listed at the end.
 
 **Ranking: 1 Soundings, 2 Clear Water, 3 The Model Room.** Soundings has the only interaction model that already carries most of the sim's verbs and has a time device that can hold dozens of dated matters. It is also the only one with a measured frame budget. It does not yet carry space: one cut through the basin cannot hold a 30-hour company. It also still sells as a diagram. Clear Water is the most inviting world at hour one and has the most complete commit and keyboard layer. But it refuses any view of time, so at hour 30 its deadlines are scattered across eight fixed stations. The Model Room has the best single act of deciding in the project, but it has no verbs beyond its one authored decision, and every live month after it was "hold Space".
 
