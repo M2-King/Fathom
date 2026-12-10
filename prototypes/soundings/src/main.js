@@ -4,10 +4,10 @@ import createGame from '../sim/fathom-sim.js';
 import * as A from './adapter.js';
 import { SEC } from './section.js';
 import { DEFAULT_ANGLE, angleThrough, REGION, HOME } from './world.js';
-import { buildScene, drawLive, labelSpecs, keepouts } from './scene.js';
+import { buildScene, drawLive, drawSkyLayer, drawGrade, drawMask, labelSpecs, keepouts, skySpecs, skyKeepouts, pendantHit } from './scene.js';
 import { Labels } from './labels.js';
 import { clamp, lerp, smooth, easeOut, fmtM, pct } from './util.js';
-import { moonPos } from './sky.js';
+import { moonPos, drawSkyScreen, seasonGrade, gradeTint } from './sky.js';
 import { Plan } from './plan.js';
 import { setupShot } from './shots.js';
 
@@ -17,10 +17,15 @@ const clone = (o) => JSON.parse(JSON.stringify(o));
 
 export const app = {
   game: createGame(), start: null, angle: DEFAULT_ANGLE, lens: null, pencil: null, hover: null, hold: 0,
-  view: 'section', notext: params.get('notext') === '1', cache: {}, tl: null, notes: [], cam: { z: 1, x: 960, y: 540, tz: 1, tx: 960, ty: 540 },
+  view: 'section', notext: params.get('notext') === '1', cache: {}, tl: null, notes: [], cam: null, grade: 0,
   dirty: true, frameTimes: [], simulatedLabel: 'prototype · simulated data',
 };
+// the home camera: close on the Banks and the Strait; the whole basin is an earned pull-back
+export const HOME_CAM = { z: 1.42, x: 700, y: 436 };
+app.cam = { z: HOME_CAM.z, x: HOME_CAM.x, y: HOME_CAM.y, tz: HOME_CAM.z, tx: HOME_CAM.x, ty: HOME_CAM.y };
 window.__app = app;
+// test hook: what the pointer would hit at a client position (used by the scripted play-through)
+window.__hitAt = (cx, cy) => hitTest(toLogical({ clientX: cx, clientY: cy }));
 app.start = clone(app.game.state);
 if (app.notext) document.body.classList.add('notext');
 
@@ -28,7 +33,7 @@ const stage = $('#stage'), cv = $('#world'), g = cv.getContext('2d');
 const labels = new Labels($('#labels'));
 let view = { k: 1, ox: 0, oy: 0, W: 1920, H: 1080, dpr: 1 };
 function resize() {
-  const W = innerWidth, H = innerHeight; const k = Math.min(W / SEC.W, H / SEC.H);
+  const W = innerWidth, H = innerHeight; const k = params.get('fit') === 'cover' ? Math.max(W / SEC.W, H / SEC.H) : Math.min(W / SEC.W, H / SEC.H);
   const dpr = Math.min(2, devicePixelRatio || 1);
   view = { k, ox: (W - SEC.W * k) / 2, oy: (H - SEC.H * k) / 2, W, H, dpr };
   cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.width = W + 'px'; cv.style.height = H + 'px';
@@ -67,7 +72,9 @@ export function routeOrder(stay) {
 }
 const MAIN = new Set(['route', 'lease', 'trade']);
 // the month's question is answered once a route, lease or trade is inked
-function questionAnswered(s) { return !!s.decided || (app.orders || []).some(o => MAIN.has(o.kind)); }
+function questionAnswered(s) { return !!s.decided || !!app.questionClosed || (app.orders || []).some(o => MAIN.has(o.kind)); }
+// a route, lease or trade signed in an earlier month keeps the question answered (a custom stay is a route too)
+function closeQuestion() { if ((app.orders || []).some(o => MAIN.has(o.kind))) app.questionClosed = true; }
 app.orders = [];
 export function setPencil(order) {
   if (!order) { app.pencil = null; app.dirty = true; return; }
@@ -104,6 +111,7 @@ export function passMonth(opts = {}) {
   app.preview = null;
   const gm = app.game; const s0 = clone(gm.state); const fromScene = app.scene;
   if (fromScene) fromScene.state = s0; // the scene we leave keeps the month it showed (the sim advances its state in place)
+  closeQuestion(); app.gate = null;
   const events = gm.endTurn(); app.orders = [];
   const s1 = gm.state;
   refreshCache();
@@ -131,7 +139,7 @@ function endMonth() {
   const tl = app.tl; app.tl = null; app.start = clone(app.game.state); app.notes = notesFrom(tl.events); app.dirty = true;
 }
 function skipMonth() { if (app.tl && app.tl.frozen == null) app.tl.t0 = performance.now() - app.tl.dur; }
-function notesFrom(events) { return events.filter(e => e.kind !== 'turn').slice(0, 6); }
+function notesFrom(events) { const ev = events.filter(e => e.kind !== 'turn'); const rank = (e) => (e.kind === 'contract' ? 0 : e.kind === 'progress' ? 1 : e.severity === 'bad' ? 2 : 3); return ev.slice().sort((a, b) => rank(a) - rank(b)).slice(0, 3); }
 
 // ---------- scene ----------
 function racesFor(sc) { return { ink: app.cache.inkRace, pencil: app.pencil ? app.pencil.race : null }; }
@@ -143,18 +151,27 @@ function rebuild() {
 
 function layoutLabels() {
   const sc = app.scene; if (!sc) return;
-  const specs = app.view === 'section' ? labelSpecs(sc).concat(presetSpecs(sc), noteSpecs(sc), hoverSpecs(sc)) : [];
-  const v = camView(); v.tone = (b) => bgTone(sc, v, b);
-  labels.layout(specs, v, app.view === 'section' ? keepouts(sc) : []);
+  const v = camView(); v.tone = (b) => bgTone(sc, v, b); sc.camZ = app.cam.tz;
+  // the sky does not move with the camera: its labels and keep-outs are given in screen units
+  const toWorld = (o) => ({ ...o, x: (o.x - SEC.W / 2) / v.kz + app.cam.x, y: (o.y - SEC.H / 2) / v.kz + app.cam.y, alts: o.alts });
+  const sky = app.view === 'section' ? skySpecs(sc, app).concat(toastSpecs(sc)) : [];
+  const specs = app.view === 'section' ? labelSpecs(sc).concat(presetSpecs(sc), noteSpecs(sc), hoverSpecs(sc), sky).map(o => o.sky ? toWorld(o) : o) : [];
+  const kz = v.kz; const kos = app.view === 'section' ? keepouts(sc).concat(skyKeepouts(sc).map(b => ({ x: (b.x - SEC.W / 2) / kz + app.cam.x, y: (b.y - SEC.H / 2) / kz + app.cam.y, w: b.w / kz, h: b.h / kz }))) : [];
+  labels.layout(specs, v, kos);
+  app.labelCount = labels.visibleCount ? labels.visibleCount() : null;
   app.labelsDirty = false;
 }
 // mean luminance of the drawn section under a screen box (read once per scene from its static layer)
 function bgTone(sc, v, b) {
   if (!sc.bg) return null;
-  if (!sc.bgPx) { try { sc.bgPx = sc.bg.getContext('2d').getImageData(0, 0, sc.bg.width, sc.bg.height).data; } catch (e) { return null; } }
-  const W = sc.bg.width, H = sc.bg.height; let sum = 0, n = 0;
+  // a quarter-scale tone map, read once per static layer from a canvas meant for reading
+  const TS = 0.25 / sc.rs;
+  if (!sc.bgPx) { try { const H = Math.round(sc.bg.height * TS);
+    const c = document.createElement('canvas'); c.width = Math.round(sc.bg.width * TS); c.height = H; const cg = c.getContext('2d', { willReadFrequently: true });
+    cg.drawImage(sc.bg, 0, 0, c.width, c.height); sc.bgPx = cg.getImageData(0, 0, c.width, c.height).data; sc.bgPxW = c.width; sc.bgPxH = c.height; } catch (e) { return null; } }
+  const W = sc.bgPxW, H = sc.bgPxH; let sum = 0, n = 0;
   for (let j = 1; j < 4; j++) for (let i = 1; i < 8; i++) {
-    const x = Math.round(((b.x + b.w * i / 8) - v.ox) / v.k), y = Math.round(((b.y + b.h * j / 4) - v.oy) / v.k);
+    const x = Math.round(((b.x + b.w * i / 8) - v.ox) / v.k * sc.rs * TS), y = Math.round(((b.y + b.h * j / 4) - v.oy) / v.k * sc.rs * TS);
     if (x < 0 || y < 0 || x >= W || y >= H) continue; const o = (y * W + x) * 4;
     sum += (0.2126 * sc.bgPx[o] + 0.7152 * sc.bgPx[o + 1] + 0.0722 * sc.bgPx[o + 2]) / 255; n++; }
   return n ? sum / n : null;
@@ -172,7 +189,7 @@ function presetSpecs(sc) {
   const mk = (id, kind, x, y, anchor, title, line2, alts, extra) => {
     const on = app.pencil && app.pencil.kind === kind; const inked = inkedKind === kind;
     if (inkedKind && !inked) return;
-    out.push({ id: 'pre-' + id, force: true, html: `<span class="t">${title}</span><br><span class="l2">${line2}</span>`, x, y, anchor, pri: 94, cls: `preset${on ? ' on' : ''}${inked ? ' inked' : ''}${extra && extra.maxW ? ' wrap' : ''}`, alts, data: id, ...(extra || {}) });
+    out.push({ id: 'pre-' + id, force: true, html: `<span class="t">${title}</span>${on || inked ? `<br><span class="l2">${line2}</span>` : ''}`, x, y, anchor, pri: 94, cls: `preset${on ? ' on' : ''}${inked ? ' inked' : ''}${extra && extra.maxW ? ' wrap' : ''}`, alts, data: id, ...(extra || {}) });
   };
   const end = (r) => r.oursAtDeadline ? r.oursAtDeadline[0] : r.ours[r.ours.length - 1].v;
   const petrel = o.fleet.find(f => f.v.id === 'petrel');
@@ -198,7 +215,8 @@ function presetSpecs(sc) {
 function hoverSpecs(sc) {
   const h = app.hover; if (!h || app.tl || app.notext) return [];
   const s = app.game.state; const o = sc.objs; const WL = SEC.WL; const out = [];
-  const L = (x, y, an, t1, t2, cls = '') => out.push({ id: 'hov', html: `<span class="t">${t1}</span><br><span class="l2">${t2}</span>`, x, y, anchor: an, pri: 101, force: true, cls: 'hover ' + cls, alts: [[0, -70, an], [0, 60, an]] });
+  const skyH = h === 'moon' || h === 'rope' || (h && h.startsWith('pendant-'));
+  const L = (x, y, an, t1, t2, cls = '') => out.push({ id: 'hov', html: `<span class="t">${t1}</span><br><span class="l2">${t2}</span>`, x, y, anchor: an, pri: 101, force: true, sky: skyH, cls: 'hover ' + cls, alts: [[0, -70, an], [0, 60, an]] });
   const pv = (key, actions) => { const k = s.turn + key + JSON.stringify(s.actionsThisTurn || []); if (!app.cache.hov[k]) app.cache.hov[k] = app.cache.opt(actions); return app.cache.hov[k]; };
   const ord = (k) => app.orders.some(x => x.kind === k);
   if (h === 'cluster') { const c = o.cluster; const price = s.gpu.clusterPrice; const short = c.short;
@@ -209,13 +227,17 @@ function hoverSpecs(sc) {
   if (h === 'turbines') { const c = A.contract(s, 'vesper-wind'); const tb = o.turbines[0]; L(tb.x - 30, WL + 40, 'tl', 'The wind consortium', `${fmtM(c.payout, 1)} · ${A.needsText(s, c)} by moon ${c.deadline} · click for contracts`); }
   if (h === 'cable') { const c = A.contract(s, 'corran-cable'); const x = (o.cable.x0 + o.cable.x1) / 2; L(x, Math.min(SEC.H - 160, sc.seabedAt(x) - 200), 't', c.bidders.includes('player') ? (ord('bid') ? 'Our bid is filed · click to withdraw' : 'Our bid is in') : app.pencil && app.pencil.kind === 'bid' ? 'Click again to file the bid' : 'Bid for the cable route', `${fmtM(c.payout, 1)} · ${A.needsText(s, c)} by moon ${c.deadline}, ${pct(A.coverage(s, 'corran', 'bathymetry'))} now`); }
   if (h === 'hall') { const g = s.gpu; L(o.hall.x0 + 10, o.hall.top - 30, 'bl', `Lantern Hall · ${g.owned + g.leased + A.hallLayout(s).blocks} units`, `${g.training} training · ${g.inference} serving · ${A.hallLayout(s).idle} idle · ${app.lens === 'compute' ? (ord('allocate') ? 'click a bay to withdraw the new split' : 'click a training bay to serve, a serving or dark bay to train') : 'click to open the hall'}`); }
-  if (h === 'moon') { const ready = questionAnswered(s) || app.orders.length; L(o.moon.x, o.moon.y + 44, 't', app.pencil ? 'Hold to ink the pencil and let the month pass' : ready ? 'Hold to let the month pass' : 'Nothing ordered yet', app.pencil || ready ? 'the moon fills as you hold it' : 'you can still hold the moon: hulls keep their orders'); }
+  const mp = moonPos(s.turn);
+  if (h === 'moon') { const ready = questionAnswered(s) || app.orders.length; L(mp.x, mp.y + 44, 't', app.pencil ? 'Hold to ink the pencil and let the month pass' : ready ? 'Hold to let the month pass' : 'Nothing ordered yet', app.pencil || ready ? 'the moon fills as you hold it' : 'you can still hold the moon: hulls keep their orders'); }
   if (h === 'petrel' || h === 'petrel-bow') { const f = o.fleet.find(x => x.v.id === 'petrel'); if (f && !questionAnswered(s)) L(f.x - 70, WL + 96, 'tr', o.petrelDest != null ? 'Drag the bow to the Banks' : 'The Banks are off this cut', o.petrelDest != null ? 'release over the Banks to pencil it · click for the fleet' : 'press h to come home, or order her in the plan'); }
   if (h === 'petrel-ghost') L(o.petrelDest, WL + 40, 't', 'Click to ink the route', 'or drag the grip on the moon arc to change the stay');
   if (h === 'auv-3') { const f = o.fleet.find(x => x.v.id === 'auv-3'); const v = A.vessel(s, 'auv-3'); if (f && v.status !== 'lost') L(f.x - 30, f.y - 20, 'br', v.status === 'returning' ? 'Skua is coming home' : app.pencil && app.pencil.kind === 'recall' ? 'Click again to recall Skua' : 'Recall AUV Skua', v.status === 'returning' ? 'recalled' : `below rated depth: ${pct(v.risk || 0)} risk of losing contact each moon`); }
   if (h === 'dig' || h === 'ember') L(h === 'dig' ? o.levels.find(l => !l.open).x0 + 40 : o.ember.x0 + 40, h === 'dig' ? o.levels.find(l => !l.open).y0 - 10 : WL + 60, h === 'dig' ? 'bl' : 'tl', h === 'dig' ? 'The next gallery, pegged out' : 'Closed water', `${A.unlockTier(s, 'ember') ? `Ember Ridge opens at tier ${A.unlockTier(s, 'ember')} · ` : ''}click for progression`);
   if (h === 'lantern') L(o.lantern.x + 20, o.lantern.y - 40, 'bl', 'The lantern', 'click to pull back to the plan and swing the cut');
-  if (h === 'rope') L(o.moon.x + 60, o.moon.y + 30, 'tl', 'The runway', 'click to see where money comes from and goes');
+  if (h === 'rope') L(mp.x + 60, mp.y + 30, 'tl', 'The runway', 'click to see where money comes from and goes');
+  if (h && h.startsWith('pendant-')) { const pd = (o.pendants || []).find(p => 'pendant-' + p.id === h); const d = (o.devices || []).find(x => 'pendant-' + x.id === h);
+    if (pd && d) { const us = d.lines.find(l => l.who === 'ours'), them = d.lines.find(l => l.who !== 'ours'); const f = (v) => v == null ? '?' : pct(v);
+      L(pd.x + 18, pd.y - 6, 'l', `${d.name}, moon ${d.date}`, `${us ? `${us.name} ${f(us.at)}` : 'we are not in it'}${them ? ` · ${them.name} ${f(them.at)}` : ''} · click to go there`); } }
   if (h && h.startsWith('water-')) { const id = h.slice(6); const m = { vesper: 'bedrock', halde: 'tidewatch', shelf: 'shoal' }[id]; const r = o.regions.find(x => x.id === id); if (r) L(r.x, WL + 130, 't', app.lens === 'models' && m ? `Focus training on ${A.modelName(m)}` : `${REGION_NAME(id)}`, app.lens === 'models' && m ? 'click to pencil the focus, again to ink it' : 'click to cut through it and see every kind of data'); }
   if (h && h.startsWith('bid-')) { const d = h.slice(4); L(o.mast && d === 'vesper' ? o.mast.x + 40 : (o.haldeBuoy && d === 'halde' ? o.haldeBuoy.x : o.corranBuoy ? o.corranBuoy.x : 900) + 30, WL + 150, 'tl', d === 'vesper' ? 'The bid lines' : 'A dated matter', d === 'vesper' ? 'deeper knows more: a lead below the white mark clears it · click for the models' : 'click for contracts'); }
   return out;
@@ -236,24 +258,31 @@ function noteSpecs(sc) {
     else if (e.kind === 'gpu') { x = o.hall.x0 + 200; y = o.hall.top - 60; an = 'bl'; }
     else if (e.kind === 'progress') { x = o.ember ? o.ember.x0 + 30 : o.hall.x0; y = WL + 150; an = 'tl'; }
     else if (e.kind === 'data') { x = regionX(e.region) || 960; y = WL + 230; }
-    out.push({ id: 'note-' + i, html: e.text, x, y, anchor: an, pri: 91 - i, cls: `note ${e.severity || ''}`, maxW: 300, alts: [[0, 50, an], [0, 100, an], [0, -60, an], [-160, 40, an], [160, 40, an]] });
+    out.push({ id: 'note-' + i, html: e.text, x, y, anchor: an, pri: 91 - i, force: true, cls: `note ${e.severity || ''}`, maxW: 300, alts: [[0, 50, an], [0, 100, an], [0, -60, an], [-160, 40, an], [160, 40, an]] });
   });
   return out;
 }
 
 // ---------- toast: one line, on the sky under the moon, fades ----------
-let toastT = 0; function toast(msg) { if (!msg) return; const el = $('#toast'); el.textContent = msg; const m = app.scene ? toScreen(app.scene.objs.moon.x, app.scene.objs.moon.y) : { x: 760, y: 60 }; el.style.left = Math.round(Math.max(16, Math.min(view.W - 520, m.x - 120))) + 'px'; el.style.top = Math.round(Math.max(16, Math.min(view.H - 80, m.y + 62 * view.k + 30))) + 'px'; el.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), 3400); }
+// the toast is a label like any other: placed in the collision layer, under the moon, never over another label
+let toastT = 0; function toast(msg, ms = 3400) { if (!msg) return; app.toastMsg = msg; app.labelsDirty = true; clearTimeout(toastT); toastT = setTimeout(() => { app.toastMsg = null; app.labelsDirty = true; }, ms); }
+function toastSpecs(sc) { if (!app.toastMsg || app.notext) return []; const m = moonPos(sc.state.turn); return [{ id: 'toast', html: app.toastMsg, x: m.x + 34, y: m.y + 40, anchor: 'tl', pri: 102, force: true, cls: 'toast', maxW: 420, alts: [[0, 30, 'tl'], [-60, 60, 'tl'], [200, 0, 'tl']] }]; }
 
 // ---------- input ----------
-function toLogical(e) { const c = app.cam; const x = ((e.clientX - view.ox) / view.k - SEC.W / 2) / c.z + c.x; const y = ((e.clientY - view.oy) / view.k - SEC.H / 2) / c.z + c.y; return { x, y }; }
+function toLogical(e) { const c = app.cam; const x = ((e.clientX - view.ox) / view.k - SEC.W / 2) / c.z + c.x; const y = ((e.clientY - view.oy) / view.k - SEC.H / 2) / c.z + c.y; return { x, y, sx: (e.clientX - view.ox) / view.k, sy: (e.clientY - view.oy) / view.k }; }
 function hitTest(p) {
   const sc = app.scene; if (!sc) return null;
-  const g = sc.objs.stayGrip; if (g && Math.hypot(p.x - g.x, p.y - g.y) < 16) return 'stay';
+  // the sky first: the moon, the stay grip, the deadline pendants and the rope (screen units, no parallax)
+  const g = sc.objs.stayGrip; if (g && Math.hypot(p.sx - g.x, p.sy - g.y) < 16) return 'stay';
+  const mp = moonPos(sc.state.turn); if (Math.hypot(p.sx - mp.x, p.sy - mp.y) < 34) return 'moon';
+  const pd = pendantHit(sc, p.sx, p.sy); if (pd) return 'pendant-' + pd;
   if (app.pencil && app.pencil.kind === 'route' && sc.objs.petrelDest != null && Math.abs(p.x - sc.objs.petrelDest) < 64 && p.y > SEC.WL - 60 && p.y < SEC.WL + 14) return 'petrel-ghost';
-  for (let i = sc.hits.length - 1; i >= 0; i--) { const h = sc.hits[i]; if (p.x >= h.x && p.x <= h.x + h.w && p.y >= h.y && p.y <= h.y + h.h) return h.id; }
+  // the smallest object under the pointer wins: a hull in front of a cable route, a bay inside the hall
+  let best = null, ba = 1e12; for (const h of sc.hits) { if (h.id === 'moon') continue; if (p.x >= h.x && p.x <= h.x + h.w && p.y >= h.y && p.y <= h.y + h.h) { const a = h.w * h.h; if (a < ba) { ba = a; best = h.id; } } }
+  if (best) return best;
   for (const d of (sc.objs.devices || [])) for (const l of d.lines) if (l.y != null && Math.abs(p.x - l.x) < 12 && p.y > SEC.WL - 80 && p.y < l.y + 14) return 'bid-' + d.id;
   // the rope on the arc, from now to the moon the cash runs dry
-  const R = sc.races && (sc.races.pencil || sc.races.ink); if (R) { const dry = R.runway[0].dry; for (let m = sc.state.turn; m <= Math.min(36, dry); m += 0.25) { const q = moonPos(m); if (Math.hypot(p.x - q.x, p.y - (q.y - 11)) < 9) return 'rope'; } }
+  const R = sc.races && (sc.races.pencil || sc.races.ink); if (R) { const dry = R.runway[0].dry; for (let m = sc.state.turn; m <= Math.min(36, dry); m += 0.25) { const q = moonPos(m); if (Math.hypot(p.sx - q.x, p.sy - (q.y - 11)) < 9) return 'rope'; } }
   // open water: a door to the data cut (and, in the models view, to a model's focus)
   if (p.y > SEC.WL + 8 && p.y < sc.seabedAt(p.x) - 6) { const r = sc.objs.regions.find(r => p.x >= r.x0 && p.x <= r.x1); if (r) return 'water-' + r.id; }
   return null;
@@ -267,13 +296,14 @@ cv.addEventListener('pointermove', (e) => {
   if (id !== app.hover) { app.hover = id; app.labelsDirty = true; cv.style.cursor = cursorFor(id); }
 });
 cv.addEventListener('pointerleave', () => { if (!drag && app.hover) { app.hover = null; app.labelsDirty = true; } });
-function cursorFor(id) { if (!id) return 'default'; if (id === 'cluster' && app.scene && app.scene.objs.cluster.short) return 'not-allowed'; if (id.startsWith('water-') || id.startsWith('bid-')) return 'pointer'; return { 'petrel': 'grab', 'petrel-bow': 'grab', stay: 'ew-resize', offer: 'pointer', tidewright: 'pointer', moon: 'pointer', cluster: 'pointer', cable: 'pointer', kittiwake: 'not-allowed', turbines: 'pointer', hall: 'pointer', abyssal: 'pointer', 'abyssal-halde': 'pointer', lantern: 'pointer', dig: 'pointer', ember: 'pointer', rope: 'pointer', 'auv-3': 'pointer', 'petrel-ghost': 'pointer' }[id] || 'default'; }
+function cursorFor(id) { if (!id) return 'default'; if (id === 'cluster' && app.scene && app.scene.objs.cluster.short) return 'not-allowed'; if (id.startsWith('water-') || id.startsWith('bid-') || id.startsWith('pendant-')) return 'pointer'; return { 'petrel': 'grab', 'petrel-bow': 'grab', stay: 'ew-resize', offer: 'pointer', tidewright: 'pointer', moon: 'pointer', cluster: 'pointer', cable: 'pointer', kittiwake: 'not-allowed', turbines: 'pointer', hall: 'pointer', abyssal: 'pointer', 'abyssal-halde': 'pointer', lantern: 'pointer', dig: 'pointer', ember: 'pointer', rope: 'pointer', 'auv-3': 'pointer', 'petrel-ghost': 'pointer' }[id] || 'default'; }
 cv.addEventListener('pointerdown', (e) => {
   if (app.view !== 'section') return;
   if (app.tl) { skipMonth(); return; }
   const p = toLogical(e); const id = hitTest(p); cv.setPointerCapture(e.pointerId);
   const s = app.game.state; const free = !questionAnswered(s); const o = app.scene.objs;
   if (id === 'moon') { drag = { kind: 'moon', t0: performance.now() }; return; }
+  if (id && id.startsWith('pendant-')) { cutTo(id.slice(8)); return; }
   if (id === 'stay') { const wasInk = !(app.pencil && app.pencil.kind === 'route'); if (wasInk) { const st = (app.orders.find(x => x.kind === 'route') || {}).stay; withdraw('route'); setPencil(routeOrder(st || o.stayGrip.stay)); } drag = { kind: 'stay', wasInk }; return; }
   if (id === 'petrel-ghost') { ink(); return; }
   if ((id === 'petrel' || id === 'petrel-bow')) { drag = { kind: 'route', x0: p.x, y0: p.y, free }; cv.style.cursor = free ? 'grabbing' : 'pointer'; return; }
@@ -330,7 +360,7 @@ function onDrag(p) {
 cv.addEventListener('pointerup', (e) => {
   if (!drag) return; const d = drag; drag = null; cv.style.cursor = cursorFor(app.hover);
   if (d.kind === 'route') { if (!d.moved) { focusSystem('fleet'); return; } if (!d.over && app.pencil && app.pencil.kind === 'route') setPencil(null); /* a route released over the Banks stays pencilled: ink it on the ghost, with Enter, or by holding the moon */ }
-  if (d.kind === 'moon') { if (app.hold >= 1) passMonth(); app.hold = 0; }
+  if (d.kind === 'moon') { if (app.hold >= 1) holdDone(); app.hold = 0; }
   if (d.kind === 'stay') { if (d.wasInk) ink(); }
 });
 let wheelAcc = 0, wheelT = 0;
@@ -356,10 +386,33 @@ addEventListener('keydown', (e) => {
   if (k === '[' || k === ']') { const st = app.pencil && app.pencil.kind === 'route' ? app.pencil.stay : app.game.decision.options[0].actions[0].turns; setPencil(routeOrder(clamp(st + (k === ']' ? 1 : -1), 1, 4))); }
   if (k === 'q' || k === 'e') { app.angle += (k === 'e' ? 1 : -1) * 0.07; app.dirty = true; }
   if (k === 'Tab' || k === 'p') { e.preventDefault(); app.view === 'plan' ? app.plan.pushIn() : pullBack(); }
-  if (k === 'w') focusSystem('money');
+  if (k === 'w') focusSystem('money'); if (k === 'o') focusSystem('overview');
   if (k === 'g') focusSystem('compute'); if (k === 'm') focusSystem('models'); if (k === 'f') focusSystem('fleet'); if (k === 'c') focusSystem('contracts'); if (k === 'r') focusSystem('rivals'); if (k === 'd') focusSystem('data'); if (k === 'h') focusSystem('home'); if (k === 't') focusSystem('progression');
 });
-addEventListener('keyup', (e) => { if (e.key === ' ') { if (app.hold >= 1) passMonth(); spaceDown = 0; app.hold = 0; } });
+addEventListener('keyup', (e) => { if (e.key === ' ') { const held = spaceDown && performance.now() - spaceDown >= 900; spaceDown = 0; app.hold = 0; if (held && !app.tl) holdDone(); } });
+
+// ---------- the gated moon ----------
+// A month cannot slip by with a dated matter unanswered and unseen. The first full hold while the
+// Banks question is open and nothing is pencilled swings that matter's pendant and names it; a
+// second hold lets the month ride, and the question rides with it.
+function mustAnswer() { const s = app.game.state; const vw = s.contracts.find(c => c.id === 'vesper-wind'); return vw && vw.status === 'bidding' && !questionAnswered(s) && !app.pencil ? 'vesper' : null; }
+function holdDone() {
+  const m = mustAnswer();
+  if (m && !(app.gate && app.gate.turn === app.game.state.turn)) {
+    app.gate = { turn: app.game.state.turn, matter: m, t0: performance.now() };
+    const vw = app.game.state.contracts.find(c => c.id === 'vesper-wind');
+    toast(`The Vesper bid closes on moon ${vw.deadline} and is still unanswered. Pencil an order, or hold the moon again to let this month ride.`, 6000);
+    return;
+  }
+  passMonth();
+}
+// a pendant is a door: the camera cuts to the matter it hangs for
+function cutTo(id) {
+  const sc = app.scene; if (!sc) return; const o = sc.objs;
+  if (app.view !== 'section') pushIn();
+  const at = id === 'vesper' && o.mast ? [o.mast.x + 60, SEC.WL + 60, 1.9] : id === 'halde' && o.haldeBuoy ? [o.haldeBuoy.x, SEC.WL + 120, 1.8] : id === 'corran' && o.corranBuoy ? [o.corranBuoy.x + 120, SEC.WL + 380, 1.5] : null;
+  if (!at) return; app.lens = null; zoomTo(at[2], at[0], at[1]); app.focusMatter = { id, t0: performance.now() }; app.dirty = true;
+}
 
 // ---------- camera & navigation ----------
 export function zoomTo(z, x, y) { app.cam.tz = z; app.cam.tx = z === 1 ? 960 : clamp(x, 960 / z, SEC.W - 960 / z); app.cam.ty = z === 1 ? 540 : clamp(y, 540 / z, SEC.H - 540 / z); }
@@ -367,7 +420,9 @@ export function pullBack() { if (!app.plan) return; app.view = 'plan'; app.plan.
 export function pushIn() { if (!app.plan) return; app.view = 'section'; app.plan.hide(); $('#stage').classList.remove('plan'); app.dirty = true; }
 export function focusSystem(sys, instant = false, region = 'vesper') {
   app.lens = null; if (app.plan) app.plan.setLens(null);
-  if (sys === 'home') { pushIn(); app.angle = DEFAULT_ANGLE; zoomTo(1, 960, 540); }
+  app.focusMatter = null;
+  if (sys === 'home') { pushIn(); app.angle = DEFAULT_ANGLE; zoomTo(HOME_CAM.z, HOME_CAM.x, HOME_CAM.y); }
+  else if (sys === 'overview') { pushIn(); app.angle = DEFAULT_ANGLE; zoomTo(1, 960, 540); }
   else if (sys === 'compute') { pushIn(); app.angle = DEFAULT_ANGLE; app.dirty = true; rebuild(); const h = app.scene.objs.hall; app.lens = 'compute'; zoomTo(1.9, (h.x0 + h.x1) / 2 + 60, h.top + 120); }
   else if (sys === 'models') { pushIn(); app.angle = DEFAULT_ANGLE; app.lens = 'models'; zoomTo(1.5, 760, 420); }
   else if (sys === 'data') { pushIn(); app.angle = angleThrough(region); app.lens = 'data'; app.dirty = true; rebuild(); const r = app.scene.objs.regions.find(r => r.id === region) || app.scene.objs.regions.find(r => r.id === 'vesper'); zoomTo(2.0, r ? r.x : 500, 420); }
@@ -380,9 +435,12 @@ export function focusSystem(sys, instant = false, region = 'vesper') {
 
 // ---------- the loop ----------
 let last = performance.now(), t0 = performance.now();
+const MASK = params.get('mask') === '1';
+const FIXED_T = params.get('shot') && params.get('live') !== '1' ? +(params.get('t') || 9.0) : null;
 function frame(now) {
   const dt = now - last; last = now; app.frameTimes.push(dt); if (app.frameTimes.length > 240) app.frameTimes.shift();
-  const t = (now - t0) / 1000;
+  // shots are rendered at a fixed instant so that two renders of one state are the same pixels
+  const t = FIXED_T != null ? FIXED_T : (now - t0) / 1000;
   // camera easing
   const c = app.cam; const k = 1 - Math.pow(0.001, dt / 1000 * 1.6);
   const moving = Math.abs(c.z - c.tz) > 0.002 || Math.abs(c.x - c.tx) > 0.3 || Math.abs(c.y - c.ty) > 0.3;
@@ -397,11 +455,25 @@ function frame(now) {
     if (app.tl && app.tl.p > 0.5 && !app.tl.labelled && !app.notext) { app.tl.labelled = true; layoutLabels(); }
     if (moving) labels.hideAll();
     const sc = app.scene;
-    g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#e9edf0'; g.fillRect(0, 0, cv.width, cv.height);
+    // the light of the month: the season's grade, and a night in the middle of every month that passes
+    const lapse = app.tl ? 0.9 * Math.pow(Math.sin(Math.PI * app.tl.p), 1.3) : 0;
+    const grade = app.gradeOverride != null ? app.gradeOverride : Math.max(seasonGrade(sc.state.turn), lapse); app.grade = grade;
+    sc.hover = app.hover; sc.tl = app.tl; sc.grade = grade; sc.camZ = c.z;
+    // the sky, in screen space (it does not move with the camera)
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    const wlDev = (view.oy + ((SEC.WL - c.y) * c.z + SEC.H / 2) * view.k) * view.dpr;
+    drawSkyScreen(g, cv.width, cv.height, wlDev, grade);
+    // the world, through the camera
     const kk = view.k * view.dpr * c.z;
     g.setTransform(kk, 0, 0, kk, (view.ox + (SEC.W / 2 - c.x * c.z) * view.k) * view.dpr, (view.oy + (SEC.H / 2 - c.y * c.z) * view.k) * view.dpr);
-    sc.hover = app.hover; sc.tl = app.tl;
     drawLive(g, sc, t);
+    if (grade > 0.005) { g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'multiply'; g.fillStyle = gradeTint(grade); g.fillRect(0, 0, cv.width, cv.height); g.restore(); }
+    drawGrade(g, sc, t, grade);
+    // the season's arc, the moon and the dated pendants: screen units, over the world
+    const ks = view.k * view.dpr; g.setTransform(ks, 0, 0, ks, view.ox * view.dpr, view.oy * view.dpr);
+    drawSkyLayer(g, sc, t, (x, y) => ({ x: (x - c.x) * c.z + SEC.W / 2, y: (y - c.y) * c.z + SEC.H / 2 }), grade);
+    if (MASK) { g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#000'; g.fillRect(0, 0, cv.width, cv.height); g.setTransform(kk, 0, 0, kk, (view.ox + (SEC.W / 2 - c.x * c.z) * view.k) * view.dpr, (view.oy + (SEC.H / 2 - c.y * c.z) * view.k) * view.dpr); drawMask(g, sc); }
+    if (!sc.skyLaid) { sc.skyLaid = true; app.labelsDirty = true; } // pendants are placed by the first draw: lay their labels out after it
   } else if (app.plan) app.plan.frame(t, dt);
   // honest cost: script and canvas work inside this frame (frameTimes above are rAF intervals)
   (app.workTimes || (app.workTimes = [])).push(performance.now() - now); if (app.workTimes.length > 240) app.workTimes.shift();
@@ -416,7 +488,7 @@ async function boot() {
   app.plan.resize(view);
   rebuild();
   const shot = params.get('shot');
-  if (shot) await setupShot(shot, { app, setPencil, presetOrder, routeOrder, ink, withdraw, passMonth, focusSystem, zoomTo, pullBack, pushIn, refreshCache, rebuild: () => { app.dirty = true; }, rebuildNow: rebuild, finishMonth: () => { if (app.tl) endMonth(); } });
+  if (shot) await setupShot(shot, { app, setPencil, presetOrder, routeOrder, ink, withdraw, passMonth, focusSystem, zoomTo: (z, x, y, inst) => { zoomTo(z, x, y); if (inst) { app.cam.z = app.cam.tz; app.cam.x = app.cam.tx; app.cam.y = app.cam.ty; } }, cutTo: (id, inst) => { cutTo(id); if (inst) { app.cam.z = app.cam.tz; app.cam.x = app.cam.tx; app.cam.y = app.cam.ty; } }, holdDone, pullBack, pushIn, refreshCache, rebuild: () => { app.dirty = true; }, rebuildNow: rebuild, finishMonth: () => { if (app.tl) endMonth(); } });
   requestAnimationFrame(frame);
   document.body.classList.add('ready');
 }

@@ -7,8 +7,9 @@ import { coverage, regionKnowledge, bathySigma } from './adapter.js';
 import { clamp, lerp, mulberry } from './util.js';
 
 // Depth is drawn on a log scale (shallow water opened up, the deep compressed): the
-// shelf, the Banks and the strait get the frame; the trench plunges out of it.
-export const SEC = { W: 1920, H: 1080, WL: 262, x0: 110, A: 170, D0: 20, landK: 0.85 };
+// shelf, the Banks and the strait get room; the proof pass flattens the curve so the
+// trench floor and Ember's ridge stay inside the world (the camera moves to them).
+export const SEC = { W: 1920, H: 1080, WL: 262, x0: 110, A: 138, D0: 20, landK: 0.85 };
 export const Yd = (D) => SEC.WL + SEC.A * Math.log(1 + Math.max(0, D) / SEC.D0);
 export const Dy = (y) => SEC.D0 * (Math.exp(Math.max(0, y - SEC.WL) / SEC.A) - 1);
 
@@ -43,20 +44,29 @@ function cholSolve(L, n, b) {
 // which of a region's sites are measured, given coverage (the first c*N)
 export function measuredCount(s, regionId, dom = 'bathymetry') { const n = SITES[regionId].length; return Math.round(coverage(s, regionId, dom) * n); }
 
+const COLS = new Map(), POST = new Map();
 export function buildSection(state, b, opts = {}) {
   const sA = Math.max(b.s0, -26), sB = b.s1;
   const kx = (SEC.W - SEC.x0 + 40) / (sB - 0); // px per km (home at x0, the end just past the right edge)
   const X = (s) => SEC.x0 + s * kx;
-  const ss = new Float64Array(N), xs = new Float64Array(N), truth = new Float64Array(N), prior = new Float64Array(N), sd = new Float64Array(N), land = new Float64Array(N);
-  const reg = new Array(N);
-  for (let j = 0; j < N; j++) {
-    const s = lerp(sA, sB, j / (N - 1)); ss[j] = s; xs[j] = X(s);
-    const p = beamPoint(b, s); const e = elevAt(p.x, p.y);
-    land[j] = e > 0 ? e : 0; truth[j] = Math.max(0, -e); prior[j] = Math.max(0, -priorAt(p.x, p.y));
-    const r = e > 0 ? null : regionAt(p.x, p.y); reg[j] = r ? r.id : null;
-    const know = r && state.regions.find(x => x.id === r.id) ? regionKnowledge(state, r.id) : 0;
-    sd[j] = e > 0 ? 0 : bathySigma(prior[j], know);
+  // the columns of a cut depend only on its angle: computed once per cut and reused
+  const ck = `${b.angle.toFixed(6)}|${sB}`;
+  let C = COLS.get(ck);
+  if (!C) {
+    C = { ss: new Float64Array(N), xs: new Float64Array(N), truth: new Float64Array(N), prior: new Float64Array(N), land: new Float64Array(N), reg: new Array(N), sedTrue: [] };
+    for (let j = 0; j < N; j++) {
+      const s = lerp(sA, sB, j / (N - 1)); C.ss[j] = s; C.xs[j] = X(s);
+      const p = beamPoint(b, s); const e = elevAt(p.x, p.y);
+      C.land[j] = e > 0 ? e : 0; C.truth[j] = Math.max(0, -e); C.prior[j] = Math.max(0, -priorAt(p.x, p.y));
+      const r = e > 0 ? null : regionAt(p.x, p.y); C.reg[j] = r ? r.id : null;
+      C.sedTrue.push(C.reg[j] ? sedimentAt(p.x, p.y) : null);
+    }
+    COLS.set(ck, C); if (COLS.size > 8) COLS.delete(COLS.keys().next().value);
   }
+  const { ss, xs, truth, prior, land, reg } = C;
+  const know = {}; for (const r of state.regions) know[r.id] = regionKnowledge(state, r.id);
+  const sd = new Float64Array(N);
+  for (let j = 0; j < N; j++) sd[j] = land[j] > 0 ? 0 : bathySigma(prior[j], reg[j] && know[reg[j]] !== undefined ? know[reg[j]] : 0);
   const sdAt = (s) => { const f = clamp((s - sA) / (sB - sA)) * (N - 1); const i = Math.floor(f); return lerp(sd[i], sd[Math.min(N - 1, i + 1)], f - i); };
   const truthAt = (s) => { const p = beamPoint(b, s); return Math.max(0, -elevAt(p.x, p.y)); };
   const priorAtS = (s) => { const p = beamPoint(b, s); return Math.max(0, -priorAt(p.x, p.y)); };
@@ -87,7 +97,10 @@ export function buildSection(state, b, opts = {}) {
 
   // ---- GP posterior along the section ----
   const obs = plumbs.filter(p => !p.pencil || opts.includePencil).map(p => p.s);
-  const posterior = gpPosterior(ss, prior, sdAt, obs, truthAt, priorAtS, land);
+  // the posterior depends on the cut, what we know and where we sounded, never on the pencil
+  const pk = ck + '|' + JSON.stringify(know) + '|' + obs.map(v => v.toFixed(5)).join(',');
+  let posterior = POST.get(pk);
+  if (!posterior) { posterior = gpPosterior(ss, prior, sdAt, obs, truthAt, priorAtS, land); POST.set(pk, posterior); if (POST.size > 12) POST.delete(POST.keys().next().value); }
 
   // ---- seabed composition along the section ----
   const grabs = []; // classified segments
@@ -104,7 +117,7 @@ export function buildSection(state, b, opts = {}) {
       grabs.push({ s: pr.s, x: X(pr.s), sed: sedimentAt(beamPoint(b, pr.s).x, beamPoint(b, pr.s).y), region: r.id, pencil: i >= nc, fresh: i >= nFrom && i < nc, from: i >= nOwn && i < nc ? 'tidewright' : 'ours' });
     }
   }
-  const sedTrue = []; for (let j = 0; j < N; j++) { const p = beamPoint(b, ss[j]); sedTrue.push(reg[j] ? sedimentAt(p.x, p.y) : null); }
+  const sedTrue = C.sedTrue;
 
   return { b, sA, sB, kx, X, ss, xs, truth, prior, land, reg, sd, plumbs, fans, leads, grabs, sedTrue, spans: spans(b), ...posterior };
 }

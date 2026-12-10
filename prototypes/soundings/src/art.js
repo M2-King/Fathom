@@ -31,7 +31,7 @@ function hullPath(g, L, free, draft, bowRise = 1.0) {
 
 export function drawVessel(g, x, y, kindName, opts = {}) {
   const k = VESSEL_KINDS[kindName]; const s = opts.scale || 1; const face = opts.face || 1;
-  const ghost = opts.ghost, alpha = opts.alpha ?? 1, pencil = opts.pencil;
+  const ghost = opts.ghost, alpha = opts.alpha ?? 1, pencil = opts.pencil || opts.inked; const inked = opts.inked;
   const L = k.L, free = k.free, draft = k.draft;
   g.save(); g.translate(x, y); g.scale(s * face, s); g.rotate((opts.roll || 0) * face);
   g.globalAlpha *= alpha;
@@ -46,7 +46,7 @@ export function drawVessel(g, x, y, kindName, opts = {}) {
   // hull above water
   g.save(); g.beginPath(); g.rect(-L, -60, L * 2, 60.5); g.clip();
   hullPath(g, L, free, draft);
-  if (strokeOnly) { g.setLineDash(pencil ? [5, 4] : [4, 3]); g.lineWidth = 1.4 / s; g.strokeStyle = stroke; g.stroke(); g.setLineDash([]); }
+  if (strokeOnly) { if (inked) { g.fillStyle = rgba(opts.pencilColor || P.ours, 0.18); g.fill(); } else if (pencil) { g.fillStyle = rgba('#ffffff', 0.4); g.fill(); } g.setLineDash(inked ? [] : pencil ? [5, 4] : [4, 3]); g.lineWidth = (inked ? 1.8 : 1.4) / s; g.strokeStyle = stroke; g.stroke(); g.setLineDash([]); }
   else {
     g.fillStyle = k.hull; g.fill();
     // light from upper left: a lit sheer strake and a darker lower hull
@@ -165,25 +165,37 @@ export function drawGlider(g, x, y, ang, s = 1) {
 export function drawTurbine(g, x, wl, seabedY, height, rot, state, t = 0) {
   const top = wl - height; const R = height * 0.3;
   const ghost = state === 'ghost' || state === 'likely';
-  const col = state === 'theirs' ? P.abyssal : state === 'tidewright' ? P.tidewright : '#ffffff';
+  const col = state === 'theirs' ? '#5a5566' : state === 'tidewright' ? P.tidewright : '#ffffff';
+  if (state === 'ghost' || state === 'likely') {
+    // planned: a yellow special-mark buoy on each site, and the turbine as a faint shape in the haze
+    g.save(); g.globalAlpha *= state === 'likely' ? 0.38 : 0.22; g.fillStyle = '#f4f6f4';
+    g.beginPath(); g.moveTo(x - 2.4, wl - 2); g.lineTo(x - 1.3, top + 4); g.lineTo(x + 1.3, top + 4); g.lineTo(x + 2.4, wl - 2); g.closePath(); g.fill();
+    g.beginPath(); g.roundRect(x - 5, top - 3.5, 12, 7, 2.5); g.fill();
+    for (let i = 0; i < 3; i++) { const a = rot + i * Math.PI * 2 / 3; g.beginPath(); g.moveTo(x - 4, top); g.lineTo(x - 4 + Math.cos(a) * R, top + Math.sin(a) * R); g.lineWidth = 2.4; g.strokeStyle = '#f4f6f4'; g.stroke(); }
+    g.restore();
+    const b = Math.sin(t * 1.3 + x) * 1; g.save(); g.translate(x, wl + b);
+    g.fillStyle = '#e6b625'; g.beginPath(); g.moveTo(-4, 0); g.lineTo(-2.5, -10); g.lineTo(2.5, -10); g.lineTo(4, 0); g.closePath(); g.fill(); g.strokeStyle = rgba('#3a3320', 0.7); g.lineWidth = 0.8; g.stroke();
+    g.strokeStyle = rgba('#3a3320', 0.8); g.lineWidth = 1; g.beginPath(); g.moveTo(0, -10); g.lineTo(0, -14); g.stroke(); g.beginPath(); g.arc(0, -16, 2.4, 0, Math.PI * 2); g.fillStyle = '#e6b625'; g.fill();
+    g.restore(); return;
+  }
   g.save();
   // monopile into the seabed
   g.lineWidth = ghost ? 1.2 : 2.4; g.strokeStyle = ghost ? rgba('#ffffff', 0.85) : rgba(col === '#ffffff' ? '#f4f2ec' : col, 0.95);
   if (ghost) g.setLineDash([4, 4]);
   // a planned turbine marks only its pile head; a built one is driven into the seabed
-  if (ghost) { g.beginPath(); g.moveTo(x, wl); g.lineTo(x, wl + 16); g.stroke(); } else { g.beginPath(); g.moveTo(x, wl); g.lineTo(x, seabedY + 8); g.stroke(); }
+  if (ghost) { g.beginPath(); g.moveTo(x, wl); g.lineTo(x, wl + 16); g.stroke(); } else { g.strokeStyle = rgba(state === 'theirs' ? '#4b4558' : '#c4cfd2', 0.75); g.lineWidth = 2; g.beginPath(); g.moveTo(x, wl); g.lineTo(x, seabedY + 8); g.stroke(); g.fillStyle = rgba('#6d7571', 0.9); g.beginPath(); g.ellipse(x, seabedY + 1, 9, 3, 0, Math.PI, 0); g.fill(); }
   // tower
   g.beginPath(); g.moveTo(x - 2.6, wl - 2); g.lineTo(x - 1.4, top + 4); g.lineTo(x + 1.4, top + 4); g.lineTo(x + 2.6, wl - 2); g.closePath();
   if (ghost) { g.lineWidth = 1.1; g.strokeStyle = rgba('#ffffff', state === 'likely' ? 1 : 0.9); g.stroke(); }
   else { g.fillStyle = col === '#ffffff' ? '#f6f4ef' : col; g.fill(); g.fillStyle = rgba('#8b95a3', 0.35); g.fillRect(x, top + 4, 1.8, wl - top - 6); }
   g.setLineDash([]);
   // transition piece: ours is marked in signal orange
-  if (state === 'ours') { g.fillStyle = P.ours; g.fillRect(x - 3.4, wl - 9, 6.8, 7); }
+  if (state === 'ours') { g.fillStyle = P.ours; g.fillRect(x - 3.6, wl - 12, 7.2, 10); g.fillRect(x - 1.9, top + (wl - top) * 0.3, 3.8, (wl - top) * 0.08); }
   if (state === 'tidewright') { g.fillStyle = P.tidewright; g.fillRect(x - 3.4, wl - 9, 6.8, 7); }
   // nacelle
   g.beginPath(); g.roundRect(x - 5, top - 3.5, 12, 7, 2.5);
   if (ghost) { g.strokeStyle = rgba('#ffffff', 0.95); g.lineWidth = 1.1; g.setLineDash([3, 2]); g.stroke(); g.setLineDash([]); }
-  else { g.fillStyle = col === '#ffffff' ? '#f6f4ef' : col; g.fill(); }
+  else { g.fillStyle = state === 'ours' ? P.ours : col === '#ffffff' ? '#f6f4ef' : col; g.fill(); }
   // blades
   for (let i = 0; i < 3; i++) {
     const a = rot + i * Math.PI * 2 / 3; const ca = Math.cos(a), sa = Math.sin(a);
@@ -224,10 +236,10 @@ export function drawBay(g, x, y, w, h, lamps, bayKind, opts = {}) {
   const vault = () => { g.beginPath(); g.moveTo(x, y + h); g.lineTo(x, y + r); g.arc(x + r, y + r, r, Math.PI, 0); g.lineTo(x + w, y + h); g.closePath(); };
   if (bayKind === 'offer' || bayKind === 'cluster' || bayKind === 'future') {
     vault();
-    g.fillStyle = rgba(P.cap, hover ? 0.55 : bayKind === 'future' ? 0.12 : 0.25); g.fill();
-    g.setLineDash(bayKind === 'offer' ? [5, 4] : [2, 3]); g.lineWidth = hover ? 1.8 : 1.2; g.strokeStyle = hover ? P.ours : rgba(P.ink2, bayKind === 'future' ? 0.45 : 0.75); g.stroke(); g.setLineDash([]);
+    g.fillStyle = rgba('#20242a', hover ? 0.75 : bayKind === 'future' ? 0.35 : 0.55); g.fill();
+    g.setLineDash(bayKind === 'offer' ? [5, 4] : [2, 3]); g.lineWidth = hover ? 1.8 : 1.2; g.strokeStyle = hover ? P.ours : rgba('#d8dccf', bayKind === 'future' ? 0.35 : 0.6); g.stroke(); g.setLineDash([]);
     if (bayKind === 'offer') { // a door, ajar
-      g.strokeStyle = hover ? P.ours : rgba(P.ink2, 0.7); g.lineWidth = 1.2;
+      g.strokeStyle = hover ? P.ours : rgba('#d8dccf', 0.65); g.lineWidth = 1.2;
       g.beginPath(); g.moveTo(x + w * 0.5, y + h); g.lineTo(x + w * 0.5, y + r * 0.9); g.stroke();
       g.beginPath(); g.arc(x + w * 0.5 - 4, y + h * 0.66, 1.6, 0, Math.PI * 2); g.fillStyle = g.strokeStyle; g.fill();
     } else if (bayKind === 'cluster') { // scaffold
@@ -240,7 +252,7 @@ export function drawBay(g, x, y, w, h, lamps, bayKind, opts = {}) {
   // interior: warm-lit stone, not a dark box
   const load = lamps.filter(l => l !== 'idle').length / Math.max(1, lamps.length);
   const ig = g.createRadialGradient(x + r, y + h * 0.55, 2, x + r, y + h * 0.6, h * 0.95);
-  ig.addColorStop(0, pencil ? rgba('#ffe2bd', 0.55) : mixWarm(load)); ig.addColorStop(1, pencil ? rgba('#e9dcc8', 0.4) : '#d6c8b0');
+  ig.addColorStop(0, pencil ? rgba('#ffd9a8', 0.55) : mixWarm(load)); ig.addColorStop(1, pencil ? rgba('#4a3c31', 0.7) : '#3e332b');
   vault(); g.fillStyle = ig; g.fill();
   // hung lamps: two staggered rows of eight, on cords of different lengths
   const n = lamps.length; const top = y + r * 0.35;
@@ -261,15 +273,15 @@ export function drawBay(g, x, y, w, h, lamps, bayKind, opts = {}) {
     g.beginPath(); g.roundRect(cx - 1.9, cy - 3, 3.8, 5.6, 1.5); g.fill();
   });
   // vault edge
-  vault(); g.lineWidth = hover ? 2 : 1.4; g.strokeStyle = hover ? P.ours : (bayKind === 'owned' ? rgba(P.stone3, 0.95) : rgba(P.oursDeep, 0.9));
+  vault(); g.lineWidth = hover ? 2 : 1.4; g.strokeStyle = hover ? P.ours : (bayKind === 'owned' ? rgba('#16191a', 0.9) : rgba(P.oursDeep, 0.9));
   if (bayKind !== 'owned') g.setLineDash(bayKind === 'block' ? [3, 3] : [6, 3]);
-  if (pencil) { g.setLineDash([4, 4]); g.strokeStyle = P.ink2; }
+  if (pencil) { g.setLineDash([4, 4]); g.strokeStyle = '#e3d6c4'; }
   g.stroke(); g.setLineDash([]);
   g.fillStyle = rgba(P.stone3, 0.8); g.fillRect(x - 2, y + h, w + 4, 2);
   g.restore();
 }
 const frac = (v) => v - Math.floor(v);
-function mixWarm(load) { const a = 0.55 + 0.4 * load; return rgba('#ffe6bf', a); }
+function mixWarm(load) { const a = 0.35 + 0.6 * load; return rgba('#ffcf8f', a); }
 
 // a person, 7 px tall: the company is people as well as lamps
 export function drawFigure(g, x, y, step = 0, col = '#3a4654') {

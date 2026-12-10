@@ -21,6 +21,27 @@ export const RIBBON = { barY: 172, gAcc: 560, gCov: 150, lo: -58, hi: 50 };
 export const barY = () => RIBBON.barY;
 export function threadY(m, v, bar, g) { return RIBBON.barY + clamp(g * (v - bar), RIBBON.lo, RIBBON.hi); }
 
+// ---- the sky, in screen space, under the world. grade: 0 day, 0.5 dusk, 1 night ----
+const SKY_DAY = ['#77a4c8', '#b6d4e4', '#f4f8f3'], SKY_DUSK = ['#3d4f7d', '#b08fa4', '#f2b58a'], SKY_NIGHT = ['#0b1426', '#172742', '#2d4363'];
+function skyAt(grade, i) { return grade <= 0.5 ? lerpHex(SKY_DAY[i], SKY_DUSK[i], grade * 2) : lerpHex(SKY_DUSK[i], SKY_NIGHT[i], (grade - 0.5) * 2); }
+export function drawSkyScreen(g, W, H, wlY, grade = 0, sunX = 0.18) {
+  const gr = g.createLinearGradient(0, 0, 0, Math.max(40, wlY));
+  gr.addColorStop(0, skyAt(grade, 0)); gr.addColorStop(0.58, skyAt(grade, 1)); gr.addColorStop(0.9, skyAt(grade, 2)); gr.addColorStop(1, skyAt(grade, 2));
+  g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  const sx = W * sunX, sy = wlY * (0.12 + 0.75 * grade); const R = Math.max(W, H) * 0.42;
+  const sg = g.createRadialGradient(sx, sy, 0, sx, sy, R); const sun = grade < 0.5 ? '#fff6de' : '#ffcf9a'; const sa = grade < 0.75 ? 0.75 * (1 - grade * 0.6) : 0.2 * (1 - grade);
+  sg.addColorStop(0, rgba(sun, sa)); sg.addColorStop(0.3, rgba(sun, sa * 0.3)); sg.addColorStop(1, rgba(sun, 0)); g.fillStyle = sg; g.fillRect(0, 0, W, H);
+  if (grade > 0.55) { const r = (() => { let a = 99; return () => { a = (a * 16807) % 2147483647; return a / 2147483647; }; })(); g.fillStyle = '#ffffff';
+    for (let i = 0; i < 220; i++) { const x = r() * W, y = r() * wlY * 0.92; g.globalAlpha = (grade - 0.55) * 2 * (0.3 + 0.7 * r()); g.fillRect(x, y, 1.4, 1.4); } g.globalAlpha = 1; }
+}
+// the season's light: day through the first two thirds, a long golden afternoon, then dusk
+export function seasonGrade(turn) { return turn <= 20 ? 0 : turn <= 28 ? (turn - 20) / 8 * 0.28 : 0.28 + (turn - 28) / 8 * 0.3; }
+// the multiply applied over the whole frame at a grade
+export function gradeTint(grade) {
+  const st = [[0, '#ffffff'], [0.25, '#f7dcc1'], [0.5, '#d9a690'], [0.75, '#6d6f9e'], [1, '#2b3762']];
+  for (let i = 1; i < st.length; i++) if (grade <= st[i][0]) return lerpHex(st[i - 1][1], st[i][1], (grade - st[i - 1][0]) / (st[i][0] - st[i - 1][0]));
+  return st[st.length - 1][1];
+}
 export function drawSky(g, opts = {}) {
   const W = SEC.W, WL = SEC.WL; const dusk = opts.dusk || 0;
   const gr = g.createLinearGradient(0, 0, 0, WL);
@@ -41,9 +62,20 @@ function lerpHex(a, b, t) { if (!t) return a; const pa = parseInt(a.slice(1), 16
 
 // Weather as data: measured skies have crisp, flat-based clouds; unmeasured skies are haze.
 export function drawCloud(g, x, y, w, crisp, seed = 0) {
+  // a hazy (unmeasured) cloud is softened in a small sprite of its own: a filter on the full
+  // static layer costs hundreds of milliseconds of raster, a filter on a sprite costs almost nothing
+  if (crisp < 0.35) {
+    const br = Math.round(8 - crisp * 12); const k = Math.abs(g.getTransform().a) || 1; const pad = br * 3 + 4;
+    const cw = Math.ceil((w * 1.5 + pad * 2) * k), ch = Math.ceil((w * 0.6 + pad * 2) * k);
+    const c = document.createElement('canvas'); c.width = cw; c.height = ch; const cg = c.getContext('2d');
+    cg.filter = `blur(${br * k}px)`; cg.scale(k, k); cg.translate(w * 0.75 + pad, w * 0.42 + pad); drawCloudShape(cg, 0, 0, w, crisp, seed); cg.filter = 'none';
+    g.drawImage(c, x - w * 0.75 - pad, y - w * 0.42 - pad, cw / k, ch / k); return;
+  }
+  drawCloudShape(g, x, y, w, crisp, seed);
+}
+function drawCloudShape(g, x, y, w, crisp, seed) {
   g.save();
   const puffs = 5 + (seed % 3);
-  if (crisp < 0.35) g.filter = `blur(${Math.round(8 - crisp * 12)}px)`;
   g.globalAlpha = 0.55 + 0.4 * crisp;
   g.fillStyle = '#fbfaf7';
   g.beginPath();
@@ -53,7 +85,7 @@ export function drawCloud(g, x, y, w, crisp, seed = 0) {
   g.globalAlpha = 0.25 + 0.5 * crisp; g.fillStyle = P.cloudShade;
   g.beginPath(); g.ellipse(x, y + w * 0.05, w * 0.52, w * 0.045, 0, 0, Math.PI * 2); g.fill();
   g.globalAlpha = 0.9; g.fillStyle = '#fbfaf7'; g.beginPath(); g.ellipse(x, y - w * 0.01, w * 0.5, w * 0.05, 0, Math.PI, 0); g.fill();
-  g.filter = 'none'; g.restore();
+  g.restore();
 }
 
 export function drawMoonArc(g, turn, opts = {}) {
@@ -61,12 +93,13 @@ export function drawMoonArc(g, turn, opts = {}) {
   // the arc
   g.save();
   g.beginPath(); for (let x = ARC.x0; x <= ARC.x1; x += 8) { const y = arcY(x); x === ARC.x0 ? g.moveTo(x, y) : g.lineTo(x, y); }
-  g.strokeStyle = rgba(P.ink2, 0.28); g.lineWidth = 1; g.stroke();
+  const ni = opts.night || 0; const ink = ni > 0.5 ? '#dfe7f2' : P.ink2;
+  g.strokeStyle = rgba(ink, 0.3); g.lineWidth = 1; g.stroke();
   for (let m = 1; m <= 36; m++) {
     if (Math.abs(m - prog) < 0.5) continue;
     const p = moonPos(m);
-    if (m < prog) { g.beginPath(); g.arc(p.x, p.y, 2.4, 0, Math.PI * 2); g.fillStyle = rgba(P.ink2, 0.55); g.fill(); }
-    else { g.beginPath(); g.arc(p.x, p.y, 3.2, 0, Math.PI * 2); g.fillStyle = rgba('#ffffff', 0.8); g.fill(); g.strokeStyle = rgba(P.ink2, 0.5); g.lineWidth = 1; g.stroke(); }
+    if (m < prog) { g.beginPath(); g.arc(p.x, p.y, 2.4, 0, Math.PI * 2); g.fillStyle = rgba(ink, 0.55); g.fill(); }
+    else { g.beginPath(); g.arc(p.x, p.y, 3.2, 0, Math.PI * 2); g.fillStyle = rgba('#ffffff', 0.85); g.fill(); g.strokeStyle = rgba(ink, 0.5); g.lineWidth = 1; g.stroke(); }
   }
   g.restore();
 }
@@ -74,8 +107,9 @@ export function drawMoonArc(g, turn, opts = {}) {
 export function drawMoon(g, m, opts = {}) {
   const p = moonPos(m); const R = 19; const hold = opts.hold || 0; const ready = opts.ready; const phase = opts.phase ?? 0.0;
   g.save();
-  const gl = g.createRadialGradient(p.x, p.y, R * 0.6, p.x, p.y, R * 3.4); gl.addColorStop(0, rgba('#ffffff', ready ? 0.75 : 0.55)); gl.addColorStop(1, rgba('#ffffff', 0));
-  g.fillStyle = gl; g.beginPath(); g.arc(p.x, p.y, R * 3.4, 0, Math.PI * 2); g.fill();
+  const ni = opts.night || 0; const GR = R * (3.4 + 2.6 * ni);
+  const gl = g.createRadialGradient(p.x, p.y, R * 0.6, p.x, p.y, GR); gl.addColorStop(0, rgba(ni > 0.3 ? '#e9f0ff' : '#ffffff', (ready ? 0.75 : 0.55) + 0.2 * ni)); gl.addColorStop(1, rgba('#ffffff', 0));
+  g.fillStyle = gl; g.beginPath(); g.arc(p.x, p.y, GR, 0, Math.PI * 2); g.fill();
   g.beginPath(); g.arc(p.x, p.y, R, 0, Math.PI * 2); g.fillStyle = '#fbf9f3'; g.fill();
   // maria, very soft
   g.fillStyle = rgba('#c9cbd3', 0.45); for (const [dx, dy, r] of [[-5, -4, 5], [5, 3, 4], [-2, 7, 3.4], [7, -7, 2.4]]) { g.beginPath(); g.arc(p.x + dx, p.y + dy, r, 0, Math.PI * 2); g.fill(); }

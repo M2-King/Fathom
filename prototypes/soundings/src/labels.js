@@ -45,5 +45,6 @@ export class Labels {
     return placed;
   }
   hideAll() { for (const el of this.pool.values()) el.style.display = 'none'; }
+  visibleCount() { let n = 0; for (const el of this.pool.values()) if (el.style.display !== 'none' && el.style.visibility !== 'hidden') n++; return n; }
 }
 const hit = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;

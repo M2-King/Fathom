@@ -40,6 +40,19 @@ export async function setupShot(name, api) {
     case 'late': lateState(api); api.pullBack(); break;
     case 'late-section': lateState(api); break;
     case 'turn1': turnOne(api); break;
+    // the earned pull-back: the whole basin at once
+    case 'overview-full': api.focusSystem('overview', true); break;
+    // the gated moon: the first full hold with the Banks question open swings its pendant and names it
+    case 'gate': api.holdDone(); break;
+    // a pendant is a door: the cut to the Vesper bid's instrument, figures shown on the held matter
+    case 'door': api.cutTo('vesper', true); break;
+    // storefront compositions: each is a reachable state and camera
+    case 'store-1': app.angle = 0.42; api.rebuild(); api.zoomTo(1.35, 820, 450, true); break; // the cut swung through the Strait
+    case 'store-2': A(); api.ink(); api.rebuildNow(); api.passMonth({ freezeAt: 0.2 }); api.zoomTo(1.5, 640, 400, true); break; // dusk falls as the month passes
+    case 'store-3': api.cutTo('corran', true); api.zoomTo(1.7, 1520, 830, true); break; // down the trench wall to Skua
+    case 'store-4': api.focusSystem('compute', true); api.zoomTo(2.5, 420, 690, true); break; // inside the cliff hall
+    case 'keyart': A(); api.ink(); api.rebuildNow(); api.passMonth({ freezeAt: 0.3 }); api.zoomTo(1.55, 640, 410, true); break;
+    case 'capsule': A(); api.ink(); api.rebuildNow(); api.passMonth({ freezeAt: 0.27 }); api.zoomTo(1.6, 600, 400, true); capsuleMark(); break;
     default: break;
   }
 }
@@ -89,4 +102,10 @@ function turnOne(api) {
   app.start = clone(gm.state); api.refreshCache();
   app.simulatedLabel = 'prototype · simulated data · opening month thinned by hand for this view';
   document.querySelector('#sim').textContent = app.simulatedLabel; app.dirty = true;
+}
+
+// the capsule's wordmark: drawn by the page, over the scene, for the store capsule only
+function capsuleMark() {
+  const el = document.createElement('div'); el.id = 'capsule-mark'; el.innerHTML = '<span class="cm-name">Soundings</span>';
+  document.querySelector('#stage').appendChild(el); document.body.classList.add('capsule');
 }

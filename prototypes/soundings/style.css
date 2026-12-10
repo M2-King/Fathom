@@ -8,7 +8,7 @@
   --stone-text: #f3efe6;
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; overflow: hidden; background: #e9edf0; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1a26; }
 body { font-family: 'Schibsted Grotesk', system-ui, sans-serif; color: var(--ink); font-size: 14px; line-height: 1.32; -webkit-font-smoothing: antialiased; }
 #stage { position: fixed; inset: 0; }
 #world, #plan { position: absolute; left: 0; top: 0; }
@@ -33,32 +33,37 @@ body { font-family: 'Schibsted Grotesk', system-ui, sans-serif; color: var(--ink
 .lbl.region { text-align: center; }
 .lbl.cash b { font-size: 17px; }
 .fig, .lbl.cash b, .lbl.moon b { font-variant-numeric: tabular-nums; }
+.dp { font-variant-numeric: proportional-nums; font-feature-settings: 'tnum' 0; }
+.lbl.toast { white-space: normal; font-size: 15px; color: var(--ink); }
 .lbl.on-stone { --halo: rgba(244, 240, 230, .96); }
 .lbl.on-dark { color: var(--stone-text); --halo: rgba(44, 40, 52, .92); }
 .lbl.on-dark .sub { color: #d8d2c6; }
-.lbl.preset { pointer-events: auto; cursor: pointer; padding: 3px 0 3px 10px; border-left: 2px solid rgba(228, 87, 46, .55); white-space: nowrap; }
+.lbl.preset { pointer-events: auto; cursor: pointer; padding: 2px 2px; white-space: nowrap; }
 .lbl.preset .t { font-weight: 600; color: var(--oursDeep); }
 .lbl.preset .l2 { color: var(--ink2); }
-.lbl.preset.on { border-left: 3px solid var(--ours); background: linear-gradient(90deg, rgba(255,255,255,.7), rgba(255,255,255,0)); }
-.lbl.preset.on .t::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ours); margin: 0 6px 1px 0; }
-.lbl.preset.inked { border-left: 2px solid var(--ours); }
+.lbl.preset.on .t { text-decoration: underline; text-decoration-color: rgba(228, 87, 46, .7); text-underline-offset: 4px; text-decoration-thickness: 2px; }
+.lbl.preset.inked .t { color: var(--ours); }
 .lbl.preset:hover .t { text-decoration: underline; text-underline-offset: 3px; }
 .lbl.preset.wrap { white-space: normal; }
-.lbl.note { white-space: normal; color: var(--ink); padding-left: 9px; border-left: 2px solid rgba(34, 48, 63, .35); }
-.lbl.note.good { border-left-color: var(--good); }
-.lbl.note.bad { border-left-color: var(--warn); }
-.lbl.note.warn { border-left-color: var(--ours); }
+.lbl.note { white-space: normal; color: var(--ink); }
+.lbl.note.good { color: #1f5a40; }
+.lbl.note.bad { color: var(--warn); }
 
 #toast { position: absolute; left: 760px; top: 140px; max-width: 520px; font-size: 15px; color: var(--ink); opacity: 0; transition: opacity .4s; padding: 2px 0 2px 10px; border-left: 2px solid var(--ours); text-shadow: 0 0 2px #f6f7f5, 0 0 5px #f6f7f5, 0 0 9px rgba(246,247,245,.9); pointer-events: none; }
 #toast.on { opacity: 1; }
-#sim { position: fixed; right: 14px; bottom: 10px; font-size: 14px; color: #2f3a48; letter-spacing: .02em; padding: 2px 8px; background: rgba(244, 242, 236, .9); border-radius: 2px; pointer-events: none; }
+#sim { position: fixed; right: 14px; bottom: 10px; font-size: 14px; color: #e9eef2; padding: 2px 4px; text-shadow: 0 0 3px rgba(8, 16, 24, .95), 0 0 8px rgba(8, 16, 24, .8); pointer-events: none; }
 
 body.notext .lbl, body.notext #toast, body.notext #sim { visibility: hidden !important; }
 .lbl.risk .sub { color: var(--warn); }
-.lbl.small .sub { font-size: 14px; letter-spacing: .02em; }
+.lbl.small .sub { font-size: 14px; }
 .lbl.region.plan .wn { font-size: 21px; }
 .lbl.region.faint .wn { color: #5f6b7a; font-size: 18px; }
-.lbl.hover { padding: 3px 0 3px 10px; border-left: 2px solid rgba(34,48,63,.45); }
+.lbl.hover { padding: 2px 0; }
 .lbl.hover .t { font-weight: 600; }
-.lbl.hover.no { border-left-color: var(--warn); }
 .lbl.hover.no .t { color: var(--warn); }
+
+/* the store capsule's wordmark (capsule shot only) */
+#capsule-mark { position: fixed; left: 4.2%; bottom: 13%; pointer-events: none; }
+#capsule-mark .cm-name { font-family: 'Newsreader', serif; font-style: italic; font-size: 190px; line-height: 1; color: #f7f3e8; text-shadow: 0 2px 18px rgba(6, 14, 22, .85), 0 0 3px rgba(6, 14, 22, .9); }
+body.capsule #sim { font-size: 56px; right: 40px; bottom: 26px; }
+body.capsule .lbl { display: none !important; }
