@@ -10,7 +10,7 @@ import { drawSky, drawCloud, drawMoonArc, drawMoon, moonPos, drawPlumb, drawThre
 import { coverage, modelAccuracy } from './adapter.js';
 
 const DEPTH_STOPS = [[0, P.surface], [25, P.shallow], [180, P.mid], [900, P.deep], [3200, P.abyss], [6500, P.haze]];
-const STRATA = [[0, P.cap], [70, '#ddd7c9'], [170, P.stone1], [320, P.stone2], [470, P.stone3], [620, P.anchor], [800, P.anchorDeep]];
+const STRATA = [[0, P.cap], [24, '#dfd8c9'], [70, P.stone1], [150, '#b9af9f'], [250, P.stone2], [360, P.stone3], [470, P.anchor], [600, P.anchorDeep]];
 
 export function makeCanvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
 
@@ -28,7 +28,7 @@ export function drawStatic(g, sc) {
   for (const sp of sec.spans) {
     const wc = coverage(sc.state, sp.id, 'weather'); const x0 = sec.X(sp.s0), x1 = sec.X(sp.s1);
     const n = Math.max(1, Math.round((x1 - x0) / 340));
-    for (let i = 0; i < n; i++) { const cx = lerp(x0, x1, (i + 0.5) / n) + (hash2(i, sp.s0 | 0) - 0.5) * 60; drawCloud(g, cx, 236 + hash2(i, 3, sp.s0 | 0) * 26, 70 + hash2(i, 5) * 60, wc, i + (sp.s0 | 0)); }
+    for (let i = 0; i < n; i++) { const cx = lerp(x0, x1, (i + 0.5) / n) + (hash2(i, sp.s0 | 0) - 0.5) * 60; drawCloud(g, cx, SEC.WL - 92 + hash2(i, 3, sp.s0 | 0) * 26, 70 + hash2(i, 5) * 60, wc, i + (sp.s0 | 0)); }
   }
   // water column: depth is distance
   const wg = g.createLinearGradient(0, WL, 0, SEC.H + 160);
@@ -99,21 +99,22 @@ function drawGround(g, sc, ys) {
   const env = (k) => { g.beginPath(); for (let j = 0; j < N; j++) { const y = sec.land[j] > 0 ? ys[j] : Yd(sec.mean[j] - k * sec.post[j]); j ? g.lineTo(sec.xs[j], y) : g.moveTo(sec.xs[j], y); } for (let j = N - 1; j >= 0; j--) { const y = sec.land[j] > 0 ? ys[j] : Yd(sec.mean[j] + k * sec.post[j]); g.lineTo(sec.xs[j], y); } g.closePath(); };
   env(2.0); g.fillStyle = rgba(P.cap, 0.16); g.fill();
   env(1.0); g.fillStyle = rgba(P.cap, 0.30); g.fill();
-  // solid stone from just below the best estimate
+  // solid stone from just below the best estimate: one cut face, pale at the rim and
+  // deepening to the basalt anchor; broad tonal steps, no hairline strata
   const yb = ys.map((y, j) => sec.land[j] > 0 ? y : Yd(sec.mean[j] + 0.6 * sec.post[j]));
-  // strata bands: colour by distance under the seabed -> a pale cut rim, a rich basalt depth
-  const bands = [0, 16, 40, 75, 120, 175, 240, 320, 410, 510, 620, 740, 880];
+  sc.stoneY = yb;
+  const bands = [0, 8, 22, 48, 90, 150, 230, 330, 450];
   for (let i = 0; i < bands.length; i++) {
-    const off = bands[i]; const fl = clamp(off / 700);
-    groundPath(g, sc, yb, off, fl * 0.85);
-    g.fillStyle = rampHex(STRATA, off + 6); g.fill();
+    const off = bands[i]; const fl = clamp(off / 420);
+    groundPath(g, sc, yb, off, fl * 0.9);
+    g.fillStyle = rampHex(STRATA, off + 4); g.fill();
   }
-  // strata hairlines
-  g.save(); g.lineWidth = 1;
-  for (let i = 1; i < 26; i++) {
-    const off = i * i * 1.45 + i * 6; const fl = clamp(off / 700);
-    g.beginPath(); for (let j = 0; j < N; j += 2) { const y = lerp(yb[j], smoothY(yb, j, 18 + fl * 0.85 * 60), fl * 0.85) + off + Math.sin(j * 0.07 + i) * 2; j ? g.lineTo(sec.xs[j], y) : g.moveTo(sec.xs[j], y); }
-    g.strokeStyle = rgba(off > 470 ? '#ffffff' : '#5d5548', off > 470 ? 0.06 : 0.13); g.stroke();
+  // the face's grain: a few long soft bedding planes, low contrast (geology, not a diagram)
+  g.save(); g.lineWidth = 6; g.lineCap = 'round';
+  for (let i = 0; i < 5; i++) {
+    const off = 60 + i * 70; const fl = clamp(off / 420);
+    g.beginPath(); for (let j = 0; j < N; j += 3) { const y = lerp(yb[j], smoothY(yb, j, 18 + fl * 54), fl * 0.9) + off + 6 * Math.sin(j * 0.031 + i * 1.7); j ? g.lineTo(sec.xs[j], y) : g.moveTo(sec.xs[j], y); }
+    g.strokeStyle = rgba('#ffffff', off > 300 ? 0.025 : 0.05); g.stroke();
   }
   g.restore();
 }
@@ -160,11 +161,11 @@ function drawSediment(g, sc, ys) {
     } else mode = 'blank';
     const sed = SEDIMENT[cls] || SEDIMENT.sand;
     if (mode === 'blank') { g.fillStyle = rgba('#efebe1', 0.5 * conf); g.fillRect(x, y, segW + 0.6, th); continue; }
-    const a = mode === 'measured' || mode === 'tide' ? 1 : mode === 'guess' ? 0.38 : 0.5;
+    const a = mode === 'measured' || mode === 'tide' ? 1 : mode === 'guess' ? 0.38 : 0.78;
     g.fillStyle = rgba(sed.fill, a * conf); g.fillRect(x, y, segW + 0.6, th);
     patternCell(g, cls, x, y, segW + 0.6, th, rgba(sed.mark, (mode === 'guess' ? 0.45 : 0.95) * conf), j);
     if (mode === 'tide') { g.fillStyle = rgba(P.tidewright, 0.9); g.fillRect(x, y + th - 2, segW + 0.6, 2); }
-    if (mode === 'pencil') { g.fillStyle = rgba(P.ours, 0.7); g.fillRect(x, y - 1, segW * 0.6, 1.4); }
+    if (mode === 'pencil') { g.fillStyle = rgba(P.ink2, 0.9); if (j % 2 === 0) { g.fillRect(x, y - 2, segW + 0.6, 2); g.fillRect(x, y + th, segW + 0.6, 1.6); } if (k.from === 'tidewright' && j % 2) { g.fillStyle = rgba(P.tidewright, 0.9); g.fillRect(x, y + th - 2, segW + 0.6, 2); } }
   }
 }
 function patternCell(g, cls, x, y, w, h, col, j) {
@@ -209,9 +210,10 @@ export function drawSoundings(g, sc, ys, live, tl = null) {
   if (!live) {
     for (const f of sec.fans) { // Abyssal: multibeam fans
       const sy = sc.seabedAt(f.x); const w = (sy - SEC.WL) * 0.22;
-      g.strokeStyle = rgba(P.abyssal, 0.42); g.lineWidth = 0.9;
-      g.beginPath(); g.moveTo(f.x, SEC.WL + 2); g.lineTo(f.x - w, sy); g.moveTo(f.x, SEC.WL + 2); g.lineTo(f.x + w, sy); g.stroke();
-      g.strokeStyle = rgba(P.abyssal, 0.8); g.lineWidth = 1.8; g.beginPath(); g.moveTo(f.x - w, sy); g.lineTo(f.x + w, sy); g.stroke();
+      // a fan is a soft wedge of their sound and a hard swath where it met the seabed
+      const fg = g.createLinearGradient(0, SEC.WL, 0, sy); fg.addColorStop(0, rgba(P.abyssal, 0)); fg.addColorStop(1, rgba(P.abyssal, 0.035));
+      g.fillStyle = fg; g.beginPath(); g.moveTo(f.x, SEC.WL + 2); g.lineTo(f.x - w, sy); g.lineTo(f.x + w, sy); g.closePath(); g.fill();
+      g.strokeStyle = rgba(P.abyssal, 0.55); g.lineWidth = 1.6; g.beginPath(); for (let x = f.x - w; x <= f.x + w; x += 3) { const y = sc.seabedAt(x) - 2; x === f.x - w ? g.moveTo(x, y) : g.lineTo(x, y); } g.stroke();
     }
     for (const l of sec.leads) { // Meridian: old lead-line crosses
       const sy = sc.seabedAt(l.x); g.strokeStyle = rgba(P.meridian, 0.7); g.lineWidth = 1.1;
@@ -256,7 +258,7 @@ export function drawCurrents(g, sc, t) {
       const measured = u < cm; const modelled = !measured && w < tw;
       if (!measured && !modelled) continue;
       const xx = x0 + ((v * (x1 - x0) + t * (14 + 20 * strength) * (0.6 + w)) % (x1 - x0));
-      const sb = sc.seabedAt(xx); const top = WL + 14, bot = Math.min(sb - 10, WL + 260);
+      const sb = sc.seabedAt(xx); const top = WL + 14, bot = Math.min(sb - 10, WL + 320);
       if (bot <= top) continue;
       const y = lerp(top, bot, r()); const len = 16 + 30 * strength * (0.5 + r());
       const fade = Math.min(1, (xx - x0) / 40, (x1 - xx) / 40);
@@ -276,7 +278,7 @@ export function drawBiology(g, sc, t) {
     const cb = coverage(state, sp.id, 'biology'); const x0 = sec.X(sp.s0), x1 = sec.X(sp.s1);
     const n = Math.round((x1 - x0) / 210) + 1; const r = mulberry(sp.s0 * 31 | 0);
     for (let i = 0; i < n; i++) {
-      const cx = lerp(x0 + 40, x1 - 40, (i + 0.5) / n) + Math.sin(t * 0.2 + i) * 6; const cy = WL + 46 + r() * 50;
+      const cx = lerp(x0 + 40, x1 - 40, (i + 0.5) / n) + Math.sin(t * 0.2 + i) * 6; const cy = WL + 56 + r() * 70;
       const sb = sc.seabedAt(cx); if (sb < cy + 20) continue;
       const rx = 30 + r() * 26, ry = 9 + r() * 6;
       if (r() < cb + 0.15) { // measured cluster

@@ -57,55 +57,56 @@ export function buildProjection(T, layers) {
   return out;
 }
 
-// Tidewatch's currents, traced as streamlines: R intensity, G phase along the line, B Halde mask
-export function buildFlow(T, s) {
-  const out = new Uint8Array(N * 4);
+// Tidewatch's currents, traced as fine streamlines on a canvas (anti-aliased): R intensity, G phase, B Halde
+export const FLOW_W = 2048, FLOW_H = 1280;
+export function buildFlowCanvas(T, s, canvas) {
+  const g = canvas.getContext('2d'); const W = canvas.width, H = canvas.height;
+  g.globalCompositeOperation = 'source-over'; g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
   const cur = {}; for (const r of s.regions) cur[REGION_IDS[r.id]] = r.coverage.currents;
-  const inten = new Float32Array(N), phase = new Float32Array(N);
   let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  const lines = 420;
-  for (let l = 0; l < lines; l++) {
+  g.lineCap = 'round'; g.lineWidth = 1.6;
+  for (let l = 0; l < 300; l++) {
     let x = 0.02 + rnd() * 1.56, y = 0.35 + rnd() * 0.5;
     const i0 = Math.floor(x / 1.6 * GW), j0 = Math.floor(y * GH);
     const reg = T.REG[j0 * GW + i0];
     if (!reg || reg === 6 || reg === 5) continue;
-    if (rnd() > (cur[reg] || 0) * 1.1) continue;
-    let ph = rnd() * 10;
-    for (let step = 0; step < 90; step++) {
+    if (rnd() > (cur[reg] || 0) * 1.05) continue;
+    let ph = rnd();
+    const pts = [];
+    for (let step = 0; step < 110; step++) {
       const [u, v] = currentAt(x, y); const sp = Math.hypot(u, v); if (sp < 0.15) break;
-      const dx = u / sp * 0.0035, dy = v / sp * 0.0035;
-      x += dx; y += dy; ph += 0.0035 * 14;
+      x += u / sp * 0.0032; y += v / sp * 0.0032; ph += 0.045;
       if (x < 0 || x > 1.6 || y < 0 || y > 1) break;
-      const i = Math.floor(x / 1.6 * GW), j = Math.floor(y * GH); const k = j * GW + i;
+      const k = Math.floor(y * GH) * GW + Math.floor(x / 1.6 * GW);
       if (T.Lf[k] > -0.002) break;
       const rr = T.REG[k]; if (!rr || rr === 6) break;
-      const w = Math.min(1, sp / 1.2) * Math.min(1, step / 6) * Math.min(1, (90 - step) / 10);
-      for (const [oi, oj, f] of [[0, 0, 1], [1, 0, 0.75], [0, 1, 0.75], [-1, 0, 0.75], [0, -1, 0.75], [1, 1, 0.35], [-1, -1, 0.35], [1, -1, 0.35], [-1, 1, 0.35]]) {
-        const kk = (j + oj) * GW + (i + oi); if (kk < 0 || kk >= N) continue;
-        if (w * f > inten[kk]) { inten[kk] = w * f; phase[kk] = ph; }
-      }
+      pts.push([x, y, Math.min(1, sp / 1.2), ph, rr === 1 ? 1 : 0]);
+    }
+    if (pts.length < 12) continue;
+    for (let q = 1; q < pts.length; q++) {
+      const [x0, y0] = pts[q - 1], [x1, y1, w, p, hm] = pts[q];
+      const taper = Math.min(1, q / 10) * Math.min(1, (pts.length - q) / 10);
+      g.strokeStyle = `rgb(${Math.round(255 * w * taper)},${Math.round(((p % 1) + 1) % 1 * 255)},${hm * 255})`;
+      g.beginPath(); g.moveTo(x0 / 1.6 * W, (1 - y0) * H); g.lineTo(x1 / 1.6 * W, (1 - y1) * H); g.stroke();
     }
   }
-  for (let k = 0; k < N; k++) {
-    out[k * 4] = Math.round(clamp(inten[k]) * 255);
-    out[k * 4 + 1] = Math.round(((phase[k] % 1) + 1) % 1 * 255);
-    out[k * 4 + 2] = T.REG[k] === 1 ? 255 : 0;
-    out[k * 4 + 3] = 255;
-  }
-  return out;
 }
 
-// engraved region names on the relief (a mask; the shader cuts them into the plaster)
+// region names etched into the resin (a mask; R = dark-filled letters, G = pale-filled letters)
 export function drawNames(canvas, names) {
   const g = canvas.getContext('2d'); const W = canvas.width, H = canvas.height;
-  g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
-  g.fillStyle = '#fff'; g.textBaseline = 'middle';
+  g.globalCompositeOperation = 'source-over'; g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
+  g.globalCompositeOperation = 'lighter'; g.textBaseline = 'middle';
   for (const n of names) {
     const px = n.x / 1.6 * W, py = (1 - n.y) * H;
     g.save(); g.translate(px, py); g.rotate(n.rot || 0);
+    if ('fontStretch' in g) g.fontStretch = n.stretch || 'expanded';
     g.font = `${n.weight || 600} ${n.size}px 'Mona Sans'`; g.textAlign = n.align || 'center';
     if ('letterSpacing' in g) g.letterSpacing = `${n.track || 0}px`;
+    if (n.ink !== 'light') { g.save(); g.shadowColor = '#0000ff'; g.shadowBlur = n.size * 0.35; g.fillStyle = '#0000ff'; g.fillText(n.text, 0, 0); g.fillText(n.text, 0, 0); g.restore(); }
+    g.fillStyle = n.ink === 'light' ? '#00ff00' : '#ff0000';
     g.fillText(n.text, 0, 0);
     g.restore();
   }
+  g.globalCompositeOperation = 'source-over';
 }

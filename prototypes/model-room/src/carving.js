@@ -161,6 +161,9 @@ export function carveSurface(T, M, spec) {
   const near = blur(M.covS, GW, GH, 10, 2);
   const H = new Float32Array(N);
   const S1 = new Float32Array(N);
+  // measured strips are finished flush with the stock around them (an inlay, not a trench): heights
+  // follow a softened mask and keep the same lift as their neighbours; only the shape becomes true
+  const mH = blur(M.covM, GW, GH, 2, 1);
   for (let k = 0; k < N; k++) {
     if (Lf[k] > 0) { H[k] = terrace(Zs[k]); continue; }
     const reg = REG[k];
@@ -172,7 +175,8 @@ export function carveSurface(T, M, spec) {
     const amp = 0.0022 + 0.022 * Math.max(0, -Zs[k]);
     const est = Zs[k] + 0.0009 + amp * BIAS[k] * (1 - clamp(near[k] * 2.2));
     H[k] = raw + (est - raw) * s1;
-    H[k] = H[k] + (Z[k] - H[k]) * m;
+    const lift = 0.0042 + (0.0009 - 0.0042) * s1;
+    H[k] = H[k] + (Z[k] + lift - H[k]) * Math.max(m, mH[k]);
   }
   const AO = skyVisibility(H);
   const nrm = new Uint8Array(N * 4), st = new Uint8Array(N * 4);

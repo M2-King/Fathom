@@ -37,13 +37,13 @@ export class World {
       uSunCol: { value: new THREE.Color(1.0, 0.94, 0.84).multiplyScalar(1.55) },
       uCloudT: { value: 0 },
       uCloudCover: { value: 0.40 },
-      uFogCol: { value: new THREE.Color(0.60, 0.76, 0.92) },
-      uFogDensity: { value: 1 / 16000 },
+      uFogCol: { value: new THREE.Color(0.50, 0.68, 0.92) },
+      uFogDensity: { value: 1 / 30000 },
       uZenith: { value: new THREE.Color(0.018, 0.13, 0.62) },
       uHorizon: { value: new THREE.Color(0.33, 0.58, 0.92) },
       uStreak: { value: 0 },
     };
-    this.scene.fog = new THREE.FogExp2(this.common.uFogCol.value.clone(), 1 / 21000);
+    this.scene.fog = new THREE.FogExp2(this.common.uFogCol.value.clone(), 1 / 36000);
 
     this._buildHeight();
     this._buildSky();
@@ -138,9 +138,10 @@ export class World {
       uOurs: { value: PALETTE.ours.clone() },
       uRivalTint: { value: new THREE.Color(1, 1, 1) },
       uNoText: { value: 0 },
+      uInk: { value: 0 },
     };
     const mat = new THREE.ShaderMaterial({ vertexShader: WATER_VERT, fragmentShader: WATER_FRAG, uniforms: u });
-    const geo = new THREE.PlaneGeometry(WORLD.w * 3.2, WORLD.d * 3.2, 1, 1);
+    const geo = new THREE.PlaneGeometry(WORLD.w * 9, WORLD.d * 9, 1, 1);
     geo.rotateX(-Math.PI / 2);
     const m = new THREE.Mesh(geo, mat);
     m.position.set((WORLD.x0 + WORLD.x1) / 2, 0, (WORLD.z0 + WORLD.z1) / 2);

@@ -18,7 +18,15 @@ export const M = {
   window: std(0x1a1d22, 0.15, 0.2), darkAlu: std(0x55585e, 0.35, 0.8),
   rod: new THREE.MeshPhysicalMaterial({ color: 0xeef2f6, roughness: 0.08, metalness: 0, transparent: true, opacity: 0.38, depthWrite: false }),
   glassCobalt: new THREE.MeshPhysicalMaterial({ color: 0x7f9dff, roughness: 0.55, metalness: 0, transparent: true, opacity: 0.55, depthWrite: true, clearcoat: 0.5 }),
-  ghostBlack: new THREE.MeshPhysicalMaterial({ color: 0x2a2b30, roughness: 0.6, transparent: true, opacity: 0.45 }),
+  ghostBlack: new THREE.MeshPhysicalMaterial({ color: 0x2a2b30, roughness: 0.6, transparent: true, opacity: 0.5, depthWrite: false }),
+  ghostCobalt: new THREE.MeshPhysicalMaterial({ color: 0x6f8fff, roughness: 0.35, metalness: 0, transparent: true, opacity: 0.5, depthWrite: false, clearcoat: 0.6 }),
+  ghostGreen: new THREE.MeshPhysicalMaterial({ color: 0x3fc48a, roughness: 0.35, metalness: 0, transparent: true, opacity: 0.6, depthWrite: false, clearcoat: 0.6 }),
+  ghostRust: new THREE.MeshPhysicalMaterial({ color: 0xd2683c, roughness: 0.35, metalness: 0, transparent: true, opacity: 0.55, depthWrite: false, clearcoat: 0.6 }),
+  ghostClient: new THREE.MeshPhysicalMaterial({ color: 0xe8e6e1, roughness: 0.6, transparent: true, opacity: 0.32, depthWrite: false }),
+  leaving: new THREE.MeshStandardMaterial({ color: 0xa9a59e, roughness: 0.85 }),
+  glassWhite: new THREE.MeshPhysicalMaterial({ color: 0xf6f8ff, roughness: 0.3, metalness: 0, transparent: true, opacity: 0.72, depthWrite: true, clearcoat: 0.8 }),
+  ghostAmber: new THREE.MeshPhysicalMaterial({ color: 0xe2a23a, roughness: 0.35, metalness: 0, transparent: true, opacity: 0.6, depthWrite: false, clearcoat: 0.6 }),
+  rust: enamel(0xb4441c), amber: enamel(0xc98a1c),
 };
 
 // ---------- hull ----------
@@ -123,16 +131,19 @@ export function pinTo(group, seaY, groundY, mat = M.rod) {
 }
 
 // ---------- clients' scale models (unglazed white) ----------
-export function makeTurbine(h = 0.075) {
+export function makeTurbine(h = 0.075, bold = 1, band = null) {
   const g = new THREE.Group();
-  const tower = new THREE.Mesh(cyl(h * 0.035, h, h * 0.02, 14), M.client); tower.position.y = h / 2; tower.castShadow = true; g.add(tower);
-  const nac = new THREE.Mesh(rb(h * 0.13, h * 0.055, h * 0.055, 0.0015), M.client); nac.position.set(-h * 0.03, h + h * 0.01, 0); nac.castShadow = true; g.add(nac);
+  const tower = new THREE.Mesh(cyl(h * 0.035 * bold, h, h * 0.02 * bold, 16), M.client); tower.position.y = h / 2; tower.castShadow = true; g.add(tower);
+  const nac = new THREE.Mesh(rb(h * 0.13, h * 0.055 * Math.sqrt(bold), h * 0.055 * Math.sqrt(bold), 0.0015), M.client); nac.position.set(-h * 0.03, h + h * 0.01, 0); nac.castShadow = true; g.add(nac);
   const hub = new THREE.Group(); hub.position.set(h * 0.05, h + h * 0.01, 0); g.add(hub);
   for (let b = 0; b < 3; b++) {
-    const blade = new THREE.Mesh(rb(0.0016, h * 0.46, h * 0.04, 0.0006), M.client); blade.geometry.translate(0, h * 0.23, 0);
+    const blade = new THREE.Mesh(rb(0.0016 * bold, h * 0.46, h * 0.04 * Math.sqrt(bold), 0.0006), M.client); blade.geometry.translate(0, h * 0.23, 0);
     blade.rotation.x = b * Math.PI * 2 / 3 + 0.3; blade.castShadow = true; hub.add(blade);
   }
-  const mono = new THREE.Mesh(cyl(h * 0.045, h * 0.25, h * 0.045, 12), M.client); mono.position.y = -h * 0.12; g.add(mono);
+  const mono = new THREE.Mesh(cyl(h * 0.045 * bold, h * 0.25, h * 0.045 * bold, 14), M.client); mono.position.y = -h * 0.12; g.add(mono);
+  // the transition piece, in the colour of whoever sited it
+  const tp = new THREE.Mesh(cyl(h * 0.05 * bold, h * 0.08, h * 0.05 * bold, 16), band || M.client); tp.position.y = h * 0.04; tp.castShadow = true; g.add(tp);
+  g.userData = { tp };
   return g;
 }
 export const TURBINE_SITES = [[-0.11, -0.02], [-0.065, 0.025], [-0.02, -0.025], [0.025, 0.02], [0.07, -0.03], [0.115, 0.015]]; // Vesper local (u, v)
@@ -188,16 +199,33 @@ export function makeRail(season = 36) {
 }
 export const railX = (turn, season = 36) => -TABLE_W / 2 + (turn - 0.5) * (TABLE_W / season);
 
-export function makeCarriage() {
-  const g = new THREE.Group();
-  const body = new THREE.Mesh(rb(0.06, 0.026, 0.07, 0.005), M.cobalt); body.position.y = 0.013; body.castShadow = true; g.add(body);
-  const pointer = new THREE.Mesh(rb(0.004, 0.006, 0.075, 0.001), M.deck); pointer.position.set(0, 0.027, 0); g.add(pointer);
+// cash is carried on the carriage as a stack of enamel discs, a quarter of a million each
+export const DISC_M = 0.25;
+const coinGeo = cyl(0.024, 0.0042, 0.024, 40);
+export function makeCoinStack(mat = M.cobalt, max = 60) {
+  const g = new THREE.Group(); g.userData.coins = [];
+  for (let i = 0; i < max; i++) { const c = new THREE.Mesh(coinGeo, mat); c.position.y = 0.0021 + i * 0.0048; c.castShadow = true; c.visible = false; g.add(c); g.userData.coins.push(c); }
   return g;
 }
-export function makeRunwayRod() {
+export function setCoins(stack, value, mat = null) {
+  const n = Math.max(0, Math.round(value / DISC_M));
+  stack.userData.coins.forEach((c, i) => { c.visible = i < n; if (mat) c.material = mat; });
+  stack.userData.n = n; return n;
+}
+export function makeCarriage(mat = M.cobalt, pointerMat = M.deck) {
   const g = new THREE.Group();
-  const rod = new THREE.Mesh(cyl(0.0042, 1, 0.0042, 14), M.cobalt); rod.rotation.z = Math.PI / 2; rod.castShadow = true; g.add(rod);
-  const cap = new THREE.Mesh(rb(0.012, 0.018, 0.022, 0.003), M.cobalt); cap.castShadow = true; g.add(cap);
+  const body = new THREE.Mesh(rb(0.068, 0.026, 0.074, 0.005), mat); body.position.y = 0.013; body.castShadow = true; g.add(body);
+  const pointer = new THREE.Mesh(rb(0.004, 0.006, 0.078, 0.001), pointerMat); pointer.position.set(0, 0.027, 0); g.add(pointer);
+  // hold-to-pass: a white enamel sleeve fills round the carriage as you hold
+  const fill = new THREE.Mesh(rb(0.072, 0.03, 0.078, 0.005), std(0xffffff, 0.35)); fill.position.y = 0.013; fill.scale.x = 0.001; fill.visible = false; g.add(fill);
+  const stack = makeCoinStack(mat); stack.position.set(0, 0.028, -0.006); g.add(stack);
+  g.userData = { body, stack, fill };
+  return g;
+}
+export function makeRunwayRod(mat = M.cobalt) {
+  const g = new THREE.Group();
+  const rod = new THREE.Mesh(cyl(0.0042, 1, 0.0042, 14), mat); rod.rotation.z = Math.PI / 2; rod.castShadow = true; g.add(rod);
+  const cap = new THREE.Mesh(rb(0.012, 0.018, 0.022, 0.003), mat); cap.castShadow = true; g.add(cap);
   g.userData = { rod, cap };
   return g;
 }
@@ -206,31 +234,52 @@ export function setRunway(rr, x0, x1) {
   rr.userData.rod.scale.y = L; rr.userData.rod.position.x = x0 + L / 2;
   rr.userData.cap.position.x = x1;
 }
+// a map pin stuck in the rail at the month a consequence lands: glass while it is only an 'if', enamel once committed
+export function makeRailPin(mat) {
+  const g = new THREE.Group();
+  const needle = new THREE.Mesh(cyl(0.0018, 0.085, 0.0018, 8), M.alu); needle.position.y = 0.0425; g.add(needle);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.016, 28, 18), mat); head.position.y = 0.09; head.castShadow = true; g.add(head);
+  g.userData = { head };
+  return g;
+}
+// a seal set on the client's site: whose the Banks will be
+export function makeSeal(mat) {
+  const g = new THREE.Group();
+  const disc = new THREE.Mesh(cyl(0.05, 0.008, 0.05, 48), mat); disc.position.y = 0.004; disc.castShadow = true; g.add(disc);
+  const boss = new THREE.Mesh(cyl(0.022, 0.012, 0.026, 40), mat); boss.position.y = 0.012; g.add(boss);
+  return g;
+}
 
 // commission gauge: a precision staff. Scale 70 to 90 percent.
-export const GAUGE = { h: 0.3, lo: 0.7, hi: 0.9 };
-export const gaugeY = (v) => 0.03 + (Math.max(GAUGE.lo, Math.min(GAUGE.hi, v)) - GAUGE.lo) / (GAUGE.hi - GAUGE.lo) * GAUGE.h;
-export function makeGauge() {
+export const GAUGE = { h: 0.36, lo: 0.7, hi: 0.9 };
+const GY = (v, lo, hi) => 0.03 + (Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo) * GAUGE.h;
+export const gaugeY = (v, lo = GAUGE.lo, hi = GAUGE.hi) => 0.03 + (Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo) * GAUGE.h;
+export function makeGauge(lo = GAUGE.lo, hi = GAUGE.hi) {
   const g = new THREE.Group();
   const foot = new THREE.Mesh(rb(0.05, 0.012, 0.04, 0.003), M.darkAlu); foot.position.y = 0.006; foot.castShadow = true; g.add(foot);
   const staff = new THREE.Mesh(rb(0.008, GAUGE.h + 0.04, 0.008, 0.002), M.alu); staff.position.y = 0.012 + (GAUGE.h + 0.04) / 2; staff.castShadow = true; g.add(staff);
-  for (let p = 70; p <= 90; p += 2) { const t = new THREE.Mesh(new THREE.BoxGeometry(p % 10 === 0 ? 0.014 : 0.009, 0.0012, 0.0012), std(0x2a2c31, 0.5)); t.position.set(-0.006, gaugeY(p / 100), 0.0043); g.add(t); }
-  const bar = new THREE.Mesh(rb(0.03, 0.004, 0.03, 0.0012), std(0xf6f4ef, 0.35)); bar.castShadow = true; g.add(bar);
-  const ours = new THREE.Mesh(rb(0.024, 0.012, 0.024, 0.003), M.cobalt); ours.castShadow = true; g.add(ours);
-  const theirs = new THREE.Mesh(rb(0.024, 0.012, 0.024, 0.003), M.abyssal); theirs.castShadow = true; g.add(theirs);
-  const band = new THREE.Mesh(rb(0.017, 1, 0.017, 0.002), new THREE.MeshPhysicalMaterial({ color: 0x5c80ff, transparent: true, opacity: 0.5, roughness: 0.4 })); g.add(band);
-  const tband = new THREE.Mesh(rb(0.0155, 1, 0.0155, 0.002), new THREE.MeshPhysicalMaterial({ color: 0x303136, transparent: true, opacity: 0.45, roughness: 0.4 })); g.add(tband);
-  g.userData = { bar, ours, theirs, band, tband, staff };
+  const step = (hi - lo) <= 0.25 ? 2 : 10; for (let p = Math.round(lo * 100); p <= Math.round(hi * 100); p += step) { const major = p % (step * 5) === 0; const t = new THREE.Mesh(new THREE.BoxGeometry(major ? 0.016 : 0.01, 0.0014, 0.0014), std(0x2a2c31, 0.5)); t.position.set(-0.006, gaugeY(p / 100, lo, hi), 0.0043); g.add(t); }
+  const bar = new THREE.Mesh(rb(0.05, 0.005, 0.05, 0.0015), new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.3, clearcoat: 1 })); bar.castShadow = true; g.add(bar);
+  const barEdge = new THREE.Mesh(rb(0.052, 0.0015, 0.052, 0.0005), std(0x2a2c31, 0.5)); barEdge.position.y = -0.003; bar.add(barEdge);
+  const ours = new THREE.Mesh(rb(0.034, 0.016, 0.034, 0.004), M.cobalt); ours.castShadow = true; g.add(ours);
+  const theirs = new THREE.Mesh(rb(0.034, 0.016, 0.034, 0.004), M.abyssal); theirs.castShadow = true; g.add(theirs);
+  const band = new THREE.Mesh(rb(0.024, 1, 0.024, 0.002), new THREE.MeshPhysicalMaterial({ color: 0x5c80ff, transparent: true, opacity: 0.5, roughness: 0.4 })); g.add(band);
+  const tband = new THREE.Mesh(rb(0.022, 1, 0.022, 0.002), new THREE.MeshPhysicalMaterial({ color: 0x303136, transparent: true, opacity: 0.45, roughness: 0.4 })); g.add(tband);
+  const short = new THREE.Mesh(rb(0.012, 1, 0.012, 0.002), M.ghostRust); short.visible = false; g.add(short);
+  g.userData = { bar, ours, theirs, band, tband, staff, short, lo, hi };
   return g;
 }
 export function setGauge(gg, { bar, ours, lo, hi, theirs, tlo, thi, ghost = false }) {
-  const u = gg.userData;
+  const u = gg.userData; const gaugeY = (v) => GY(v, u.lo, u.hi);
+  const short = ours != null && bar != null && ours < bar - 0.02 && u.hi - u.lo > 0.5;
+  u.short.visible = short; if (short) { u.short.scale.y = GY(bar, u.lo, u.hi) - GY(ours, u.lo, u.hi); u.short.position.set(0, (GY(bar, u.lo, u.hi) + GY(ours, u.lo, u.hi)) / 2, 0.012); }
+  u.ours.material = short ? M.rust : M.cobalt;
   u.bar.position.y = gaugeY(bar);
   u.ours.visible = ours != null; if (ours != null) u.ours.position.set(0.0, gaugeY(ours), 0);
   u.theirs.visible = theirs != null; if (theirs != null) u.theirs.position.set(0.0, gaugeY(theirs), 0);
   u.ours.position.x = -0.0; u.theirs.position.x = 0.0;
   // side by side when close
-  if (ours != null && theirs != null && Math.abs(gaugeY(ours) - gaugeY(theirs)) < 0.013) { u.ours.position.x = -0.014; u.theirs.position.x = 0.014; }
+  if (ours != null && theirs != null && Math.abs(gaugeY(ours) - gaugeY(theirs)) < 0.017) { u.ours.position.x = -0.019; u.theirs.position.x = 0.019; }
   const showB = lo != null && hi != null && hi - lo > 0.004;
   u.band.visible = showB; if (showB) { u.band.scale.y = gaugeY(hi) - gaugeY(lo); u.band.position.set(u.ours.position.x, (gaugeY(hi) + gaugeY(lo)) / 2, 0); }
   const showT = tlo != null && thi != null && thi - tlo > 0.004;
@@ -244,25 +293,34 @@ export function makeShareStack(mat) {
   const base = new THREE.Mesh(cyl(0.036, 0.004, 0.036, 40), M.darkAlu); base.position.y = 0.002; base.receiveShadow = true; g.add(base);
   return g;
 }
-export function setShare(stack, share, ghostExtra = 0) {
+export const GHOST = new THREE.MeshPhysicalMaterial({ color: 0xbfcdf5, roughness: 0.4, transparent: true, opacity: 0.45, depthWrite: false });
+export function setShare(stack, share, projected = null) {
   const n = Math.round(share * 50); // 2% per disc
+  const np = projected == null ? n : Math.round(projected * 50);
   const u = stack.userData;
   while (u.discs.length < 40) { const d = new THREE.Mesh(discGeo, u.mat); d.castShadow = true; d.receiveShadow = true; stack.add(d); u.discs.push(d); }
-  u.discs.forEach((d, i) => { d.visible = i < n; d.position.y = 0.004 + 0.0029 + i * 0.006; });
+  u.discs.forEach((d, i) => {
+    d.visible = i < Math.max(n, np); d.position.y = 0.004 + 0.0029 + i * 0.006;
+    d.material = i >= n ? (u.ghost || (u.ghost = (() => { const m = GHOST.clone(); m.color.copy(u.mat.color).lerp(new THREE.Color(0xffffff), 0.45); return m; })())) : (i >= np ? (u.fade || (u.fade = (() => { const m = u.mat.clone(); m.transparent = true; m.opacity = 0.28; m.depthWrite = false; return m; })())) : u.mat);
+  });
   return n;
 }
 
 // ---------- Ember Ridge: a frosted plate bolted over the locked frontier ----------
 export function makeLid(w, d) {
-  // a frosted acrylic cover screwed down over raw stock: you can see the ridge's rough shape, not touch it
+  // a clear-frosted acrylic cover in a slim aluminium frame, bolted down on posts over the resin:
+  // you can see the ridge's rough shape through it, not touch it
   const g = new THREE.Group();
-  const plate = new THREE.Mesh(rb(w, 0.008, d, 0.004), new THREE.MeshPhysicalMaterial({ color: 0xe9edf1, roughness: 0.55, metalness: 0, transparent: true, opacity: 0.55, clearcoat: 0.8, clearcoatRoughness: 0.2, depthWrite: false }));
-  plate.receiveShadow = true; g.add(plate);
-  const edge = new THREE.Mesh(rb(w + 0.006, 0.01, d + 0.006, 0.004), new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.3, transparent: true, opacity: 0.25, depthWrite: false })); g.add(edge);
+  const plate = new THREE.Mesh(rb(w, 0.006, d, 0.003), new THREE.MeshPhysicalMaterial({ color: 0xf3f5f6, roughness: 0.66, metalness: 0, transparent: true, opacity: 0.52, clearcoat: 1, clearcoatRoughness: 0.15, depthWrite: false }));
+  plate.receiveShadow = false; g.add(plate);   // a frosted plate takes no shadow map: no smudges on the lid
+  const fm = std(0xc7cacd, 0.28, 0.85);
+  for (const [fw, fd, x, z] of [[w + 0.008, 0.008, 0, d / 2], [w + 0.008, 0.008, 0, -d / 2], [0.008, d, w / 2, 0], [0.008, d, -w / 2, 0]]) {
+    const f = new THREE.Mesh(rb(fw, 0.009, fd, 0.003), fm); f.position.set(x, 0.002, z); f.castShadow = true; g.add(f);
+  }
   g.userData.posts = [];
   for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
-    const post = new THREE.Mesh(cyl(0.0025, 1, 0.0025, 12), M.alu); post.geometry.translate(0, -0.5, 0); post.position.set(sx * (w / 2 - 0.025), 0, sz * (d / 2 - 0.025)); post.castShadow = true; g.add(post); g.userData.posts.push(post);
-    const bolt = new THREE.Mesh(cyl(0.006, 0.004, 0.006, 6), M.alu); bolt.position.set(sx * (w / 2 - 0.025), 0.006, sz * (d / 2 - 0.025)); g.add(bolt);
+    const post = new THREE.Mesh(cyl(0.0025, 1, 0.0025, 12), M.alu); post.geometry.translate(0, -0.5, 0); post.position.set(sx * (w / 2 - 0.004), -0.004, sz * (d / 2 - 0.004)); g.add(post); g.userData.posts.push(post);
+    const bolt = new THREE.Mesh(cyl(0.007, 0.005, 0.007, 6), M.darkAlu); bolt.position.set(sx * (w / 2), 0.009, sz * (d / 2)); g.add(bolt);
   }
   return g;
 }
@@ -287,17 +345,28 @@ export function makeCore() {
   return g;
 }
 
-// ---------- the nameplate: our company, engraved ----------
-export function makeNameplate() {
+// ---------- a desk plaque: a company's name block (ours on the margin, rivals' on their bench) ----------
+// A wedge of vitreous enamel on an aluminium foot, its face tilted toward whoever stands at the table.
+export function makePlaque(mat, w = 0.24) {
   const g = new THREE.Group();
-  const plate = new THREE.Mesh(rb(0.24, 0.01, 0.085, 0.004), M.cobalt); plate.position.y = 0.005; plate.castShadow = true; plate.receiveShadow = true; g.add(plate);
-  // five tier pins: lit up to the company's tier
+  const sh = new THREE.Shape(); const d = 0.06, h = 0.034;
+  sh.moveTo(0, 0); sh.lineTo(d, 0); sh.lineTo(d * 0.18, h); sh.lineTo(0, h); sh.lineTo(0, 0);
+  const geo = new THREE.ExtrudeGeometry(sh, { depth: w, bevelEnabled: true, bevelThickness: 0.003, bevelSize: 0.003, bevelSegments: 3 });
+  geo.translate(0, 0, -w / 2); geo.rotateY(-Math.PI / 2); geo.translate(0, 0.006, -d / 2);
+  const body = new THREE.Mesh(geo, mat); body.castShadow = true; body.receiveShadow = true; g.add(body);
+  const foot = new THREE.Mesh(rb(w + 0.02, 0.006, d + 0.016, 0.002), M.alu); foot.position.y = 0.003; foot.receiveShadow = true; g.add(foot);
+  g.userData = { body, w, d, h };
+  return g;
+}
+export function makeNameplate() {
+  const g = makePlaque(M.cobalt, 0.24);
+  // five tier pins along the foot: raised white enamel up to the company's tier
   const pins = [];
-  for (let i = 0; i < 5; i++) { const p = new THREE.Mesh(cyl(0.0045, 0.008, 0.0045, 16), M.deck); p.position.set(-0.08 + i * 0.016, 0.014, 0.028); g.add(p); pins.push(p); }
+  for (let i = 0; i < 5; i++) { const p = new THREE.Mesh(cyl(0.0045, 0.008, 0.0045, 16), M.deck); p.position.set(-0.08 + i * 0.04, 0.012, 0.045); g.add(p); pins.push(p); }
   g.userData.pins = pins;
   return g;
 }
-export function setTier(np, tier) { np.userData.pins.forEach((p, i) => { p.material = i < tier ? M.deck : M.darkAlu; p.scale.y = i < tier ? 1.6 : 0.6; p.position.y = i < tier ? 0.016 : 0.011; }); }
+export function setTier(np, tier) { np.userData.pins.forEach((p, i) => { p.material = i < tier ? M.deck : M.darkAlu; p.scale.y = i < tier ? 1.8 : 0.5; p.position.y = i < tier ? 0.0135 : 0.008; }); }
 
 // a hand-shaped shadow caster (never seen, only its shadow): palm, four fingers, thumb, forearm
 export function makeHandCaster() {

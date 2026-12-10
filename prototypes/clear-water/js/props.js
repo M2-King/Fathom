@@ -35,9 +35,18 @@ export function initMaterials() {
   MAT.ghostOurs = new THREE.MeshStandardMaterial({ color: PALETTE.ours, roughness: 0.4, transparent: true, opacity: 0.5, depthWrite: false, emissive: PALETTE.ours, emissiveIntensity: 0.25 });
   MAT.ghostAbyssal = new THREE.MeshStandardMaterial({ color: PALETTE.abyssal, roughness: 0.4, transparent: true, opacity: 0.55, depthWrite: false, emissive: PALETTE.abyssal, emissiveIntensity: 0.3 });
   MAT.ghostTidewright = new THREE.MeshStandardMaterial({ color: PALETTE.tidewright, roughness: 0.4, transparent: true, opacity: 0.6, depthWrite: false, emissive: PALETTE.tidewright, emissiveIntensity: 0.3 });
-  MAT.lampTrain = new THREE.MeshBasicMaterial({ color: C('#ffd45a') });
-  MAT.lampServe = new THREE.MeshBasicMaterial({ color: C('#bfe9ff') });
-  MAT.lampIdle = std({ color: C('#39424a'), roughness: 0.4 });
+  // clerestory glazing: glazing bars, a transom and a warm falloff, drawn once and shared by every pane
+  const gz = document.createElement('canvas'); gz.width = 128; gz.height = 64;
+  const gx = gz.getContext('2d');
+  const grd = gx.createLinearGradient(0, 0, 0, 64); grd.addColorStop(0, '#d9d9d9'); grd.addColorStop(1, '#ffffff');
+  gx.fillStyle = grd; gx.fillRect(0, 0, 128, 64);
+  gx.fillStyle = 'rgba(30,36,42,0.85)';
+  for (let i = 0; i <= 128; i += 16) gx.fillRect(i - 1.5, 0, 3, 64);
+  gx.fillRect(0, 26, 128, 3); gx.fillRect(0, 0, 128, 3); gx.fillRect(0, 61, 128, 3);
+  const glazing = new THREE.CanvasTexture(gz); glazing.colorSpace = THREE.SRGBColorSpace; glazing.anisotropy = 8;
+  MAT.lampTrain = new THREE.MeshBasicMaterial({ color: C('#ffcf62'), map: glazing });
+  MAT.lampServe = new THREE.MeshBasicMaterial({ color: C('#c4ecff'), map: glazing });
+  MAT.lampIdle = std({ color: C('#4a555e'), roughness: 0.25, metalness: 0.3, map: glazing });
   MAT.foam = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.75, depthWrite: false });
 }
 
@@ -243,17 +252,41 @@ export function containerShip(seed = 1) {
   return g;
 }
 
+// the wind consortium's installation vessel: a ship-shaped jack-up with lattice legs and a crane
+function latticeLeg(h, w, mat) {
+  const g = new THREE.Group();
+  const r = w / 2;
+  const corners = [0, 1, 2].map(k => [Math.cos(k * 2.094) * r, Math.sin(k * 2.094) * r]);
+  for (const [x, z] of corners) { const c = cyl(0.55, 0.55, h, mat, 6); c.position.set(x, h / 2, z); g.add(c); }
+  for (let y = 4; y < h; y += 6) for (let k = 0; k < 3; k++) {
+    const [a, b] = [corners[k], corners[(k + 1) % 3]];
+    const br = box(Math.hypot(b[0] - a[0], b[1] - a[1]), 0.35, 0.35, mat);
+    br.position.set((a[0] + b[0]) / 2, y + (k % 2) * 3, (a[1] + b[1]) / 2); br.rotation.y = -Math.atan2(b[1] - a[1], b[0] - a[0]); g.add(br);
+  }
+  return g;
+}
 export function jackUp() {
   const g = new THREE.Group();
-  const hull = box(80, 7, 38, MAT.offwhite); hull.position.y = 2.5; g.add(hull);
-  for (const [x, z] of [[-34, -16], [-34, 16], [34, -16], [34, 16]]) {
-    const leg = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.6, 80, 6), MAT.steel); leg.position.set(x, 38, z); g.add(leg);
-  }
-  const h = deckhouse(18, 10, 30, MAT.white); h.position.set(28, 6, 0); g.add(h);
-  const cr = box(60, 2, 2, MAT.white); cr.position.set(-6, 30, 0); cr.rotation.z = 0.55; g.add(cr);
-  const crb = cyl(2.5, 3, 8, MAT.white); crb.position.set(-20, 10, 0); g.add(crb);
+  const L = 110, B = 40, F = 7, D = 5;
+  const hull = new THREE.Mesh(hullGeometry(L, B, F, D, { topCol: '#e9e7e0', bootCol: '#7a2f24', bowRise: 0.12, transom: 0.98, sharp: 3.2 }), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5 }));
+  g.add(hull);
+  const deck = box(78, 0.6, 34, MAT.concrete); deck.position.set(-12, F, 0); g.add(deck);
+  const legM = MAT.oursDark.clone(); legM.color = C('#d7d2c4');
+  for (const [x, z] of [[-42, -15], [-42, 15], [30, -15], [30, 15]]) { const l = latticeLeg(66, 6, legM); l.position.set(x, -4, z); g.add(l);
+    const coll = box(9, 5, 9, MAT.white); coll.position.set(x, F + 2.5, z); g.add(coll); }
+  const house = deckhouse(14, 13, 30, MAT.white); house.position.set(44, F, 0); g.add(house);
+  const heli = cyl(9, 9, 0.7, MAT.dark, 20); heli.position.set(52, F + 14.2, 0); g.add(heli);
+  // pedestal crane with a lattice boom
+  const ped = cyl(3, 3.6, 10, MAT.white, 14); ped.position.set(-30, F + 5, 0); g.add(ped);
+  const boomLen = 62, boom = new THREE.Group();
+  for (const sz of [-1.6, 1.6]) for (const sy of [0, 2.6]) { const c = box(boomLen, 0.5, 0.5, MAT.white); c.position.set(boomLen / 2, sy, sz); boom.add(c); }
+  for (let i = 0; i < 12; i++) { const d = box(0.3, 2.6, 3.2, MAT.white); d.position.set(3 + i * 5, 1.3, 0); d.rotation.z = (i % 2 ? 0.6 : -0.6); boom.add(d); }
+  boom.position.set(-30, F + 10.5, 0); boom.rotation.z = 0.62; boom.rotation.y = 0.35; g.add(boom);
+  // a turbine section and blades on deck: what it has come to install
+  for (let i = 0; i < 3; i++) { const t = cyl(2.6, 2.6, 26, MAT.white, 12); t.rotation.z = Math.PI / 2; t.position.set(-12, F + 3, -10 + i * 7); g.add(t); }
+  for (let i = 0; i < 2; i++) { const b = box(48, 0.6, 3, MAT.white); b.position.set(-6, F + 7 + i * 1.2, 11); g.add(b); }
   shadowAll(g);
-  g.userData.length = 80;
+  g.userData.length = L;
   return g;
 }
 
@@ -279,22 +312,54 @@ export function pilotBoat() {
   return g;
 }
 
+// ---------------------------------------------------------------- the open-order grip
+// A survey flag planted on a lever: a white pole with a yellow swallowtail pennant. It marks
+// the three things that can act on this month's question; scaled per frame to stay legible.
+export function orderFlag() {
+  const g = new THREE.Group();
+  const pole = cyl(0.35, 0.45, 16, MAT.white, 6); pole.position.y = 8; g.add(pole);
+  const fin = new THREE.Mesh(new THREE.SphereGeometry(0.7, 8, 6), MAT.ours); fin.position.y = 16.3; g.add(fin);
+  const sh = new THREE.Shape([new THREE.Vector2(0, 0), new THREE.Vector2(9, -0.6), new THREE.Vector2(6.4, -2.6), new THREE.Vector2(9, -4.6), new THREE.Vector2(0, -5.2)]);
+  const pen = new THREE.Mesh(new THREE.ShapeGeometry(sh), new THREE.MeshStandardMaterial({ color: PALETTE.ours, side: THREE.DoubleSide, roughness: 0.5, emissive: PALETTE.ours, emissiveIntensity: 0.18 }));
+  pen.position.set(0.3, 15.8, 0); g.add(pen);
+  g.userData.pen = pen;
+  g.traverse(o => { if (o.isMesh) o.castShadow = false; });
+  return g;
+}
+
 // ---------------------------------------------------------------- structures
+// a blade: tapered, cambered plank with a little twist (authored, not a box)
+let _bladeGeo = null;
+function bladeGeometry() {
+  if (_bladeGeo) return _bladeGeo;
+  const n = 12, len = 74, pos = [], idx = [];
+  for (let i = 0; i <= n; i++) {
+    const t = i / n, y = 3 + t * len;
+    const chord = (t < 0.18 ? 2.6 + t / 0.18 * 2.2 : 4.8 * (1 - (t - 0.18) / 0.82) + 0.7);
+    const tw = 0.35 * (1 - t), th = 0.55 * (1 - t) + 0.12;
+    const c = Math.cos(tw), s = Math.sin(tw);
+    const pts = [[-chord * 0.35, 0], [0, th], [chord * 0.65, 0], [0, -th * 0.4]];
+    for (const [a, b] of pts) pos.push(a * c - b * s, y, a * s + b * c);
+  }
+  for (let i = 0; i < n; i++) for (let k = 0; k < 4; k++) { const a = i * 4 + k, b = i * 4 + (k + 1) % 4; idx.push(a, b, a + 4, b, b + 4, a + 4); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+  _bladeGeo = g; return g;
+}
 export function windTurbine(material) {
   const g = new THREE.Group();
-  const tower = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 4.0, 110, 14), material); tower.position.y = 55; g.add(tower);
-  const tp = new THREE.Mesh(new THREE.CylinderGeometry(4.6, 4.6, 12, 14), material); tp.position.y = 4; g.add(tp);
-  const nac = roundedBox(14, 5, 5.6, 2.2, material); nac.position.set(-3, 110, 0); g.add(nac);
-  const rotor = new THREE.Group(); rotor.position.set(5.5, 112.5, 0);
-  const hub = new THREE.Mesh(new THREE.SphereGeometry(2.6, 12, 8), material); hub.scale.set(1.4, 1, 1); rotor.add(hub);
+  const tower = new THREE.Mesh(new THREE.CylinderGeometry(2.0, 3.6, 108, 20), material); tower.position.y = 58; g.add(tower);
+  const tp = new THREE.Mesh(new THREE.CylinderGeometry(4.4, 4.4, 10, 20), material); tp.position.y = 2; g.add(tp);
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(4.5, 4.5, 3, 20), material); band.position.y = 8; g.add(band);
+  const nac = roundedBox(15, 5.4, 5.8, 2.4, material); nac.position.set(-3.5, 110, 0); g.add(nac);
+  const rotor = new THREE.Group(); rotor.position.set(5.5, 112.7, 0);
+  const hub = new THREE.Mesh(new THREE.SphereGeometry(2.8, 16, 10), material); hub.scale.set(1.6, 1, 1); rotor.add(hub);
   for (let i = 0; i < 3; i++) {
-    const bl = new THREE.Mesh(new THREE.BoxGeometry(0.8, 72, 3.2), material);
-    bl.geometry.translate(0, 38, 0);
+    const bl = new THREE.Mesh(bladeGeometry(), material);
     const holder = new THREE.Group(); holder.rotation.x = i * Math.PI * 2 / 3 + 0.3; holder.add(bl); rotor.add(holder);
   }
   g.add(rotor);
-  g.userData.rotor = rotor;
-  g.userData.mats = [material];
+  g.userData.rotor = rotor; g.userData.band = band; g.userData.nac = nac; g.userData.tower = [tower, tp];
   return g;
 }
 
@@ -365,56 +430,125 @@ export function lighthouse() {
   return g;
 }
 
-// The compute hall: a long sawtooth-roofed shed. Each roof tooth's glazing is lit by
-// what its racks are doing: training (warm), serving (cool) or idle (dark).
-export function computeHall(nTeeth = 8, unitsPerTooth = 6) {
+// The compute hall: a long hall under a true sawtooth roof. Each tooth's clerestory glazing
+// faces the sea-side camera and is lit by what the racks under it are doing:
+// training (warm), serving (cool) or idle (dark). One pane per owned GPU unit.
+let _seamTex = null;
+function seamTexture() {
+  if (_seamTex) return _seamTex;
+  const c = document.createElement('canvas'); c.width = 256; c.height = 64;
+  const x = c.getContext('2d');
+  x.fillStyle = '#c9ccc9'; x.fillRect(0, 0, 256, 64);
+  for (let i = 0; i < 256; i += 8) { x.fillStyle = 'rgba(70,74,78,0.28)'; x.fillRect(i, 0, 1.4, 64); x.fillStyle = 'rgba(255,255,255,0.35)'; x.fillRect(i + 1.4, 0, 1, 64); }
+  for (let i = 0; i < 40; i++) { x.fillStyle = `rgba(90,96,100,${0.03 + Math.random() * 0.05})`; x.fillRect(Math.random() * 256, Math.random() * 64, 8 + Math.random() * 40, 2 + Math.random() * 10); }
+  _seamTex = new THREE.CanvasTexture(c); _seamTex.colorSpace = THREE.SRGBColorSpace; _seamTex.wrapS = _seamTex.wrapT = THREE.RepeatWrapping; _seamTex.anisotropy = 8;
+  return _seamTex;
+}
+let _cladTex = null;
+function cladTexture() {
+  if (_cladTex) return _cladTex;
+  const c = document.createElement('canvas'); c.width = 256; c.height = 64;
+  const x = c.getContext('2d');
+  x.fillStyle = '#7d8a93'; x.fillRect(0, 0, 256, 64);
+  for (let i = 0; i < 256; i += 6) { x.fillStyle = 'rgba(40,48,56,0.35)'; x.fillRect(i, 0, 1.2, 64); x.fillStyle = 'rgba(255,255,255,0.18)'; x.fillRect(i + 2, 0, 1.4, 64); }
+  _cladTex = new THREE.CanvasTexture(c); _cladTex.colorSpace = THREE.SRGBColorSpace; _cladTex.wrapS = _cladTex.wrapT = THREE.RepeatWrapping; _cladTex.anisotropy = 8;
+  return _cladTex;
+}
+function quad(a, b, c, d, uvs) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute([...a, ...b, ...c, ...d], 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs || [0, 0, 1, 0, 1, 1, 0, 1], 2));
+  g.setIndex([0, 1, 2, 0, 2, 3]); g.computeVertexNormals();
+  return g;
+}
+export function computeHall({ W = 300, D = 86, Hh = 13, rows = 4, bays = 12, rise = 6.5 } = {}) {
   const g = new THREE.Group();
-  const W = 300, D = 86, Hh = 16;
-  const clad = new THREE.MeshStandardMaterial({ color: C('#56626c'), roughness: 0.6, metalness: 0.2 });
-  const roofM = new THREE.MeshStandardMaterial({ color: C('#3b4048'), roughness: 0.55, metalness: 0.3, side: THREE.DoubleSide });
-  const shell = box(W, Hh, D, clad); shell.position.y = Hh / 2; g.add(shell);
-  for (let i = 0; i < 60; i++) { const rib = box(0.6, Hh - 1, 0.5, MAT.steel); rib.position.set(-W / 2 + 3 + i * (W - 6) / 59, Hh / 2, D / 2 + 0.3); g.add(rib); }
-  const plinth = box(W + 4, 1.6, D + 4, MAT.quay); plinth.position.y = 0.8; g.add(plinth);
-  const teeth = [];
-  const tw = W / nTeeth;
-  for (let i = 0; i < nTeeth; i++) {
-    const t = new THREE.Group();
-    // a sawtooth: sloped roof facing away, vertical glazing facing +z (toward the sea-side camera)
-    const roofG = new THREE.BufferGeometry();
-    const x0 = -W / 2 + i * tw, x1 = x0 + tw;
-    const zF = D / 2, zB = -D / 2, h1 = Hh + 13;
-    // shape in x: vertical glazing at x1 side? keep it simple: teeth run along x, glazing faces +z
-    const pts = [
-      [x0, Hh, zB], [x1, Hh, zB], [x1, h1, zF - 2], [x0, h1, zF - 2],
-    ];
-    roofG.setAttribute('position', new THREE.Float32BufferAttribute(pts.flat(), 3));
-    roofG.setIndex([0, 2, 1, 0, 3, 2]);
-    roofG.computeVertexNormals();
-    const roof = new THREE.Mesh(roofG, roofM); t.add(roof);
-    // glazing: a row of lit panes, one per rack unit
-    const panes = [];
-    for (let k = 0; k < unitsPerTooth; k++) {
-      const pw = (tw - 6) / unitsPerTooth;
-      const p = box(pw - 0.9, 10.4, 0.6, MAT.lampIdle);
-      p.position.set(x0 + 3 + pw * (k + 0.5), Hh + 6.2, zF - 1.7);
-      t.add(p); panes.push(p);
+  const roofTex = seamTexture().clone(); roofTex.needsUpdate = true; roofTex.repeat.set(W / 24, 1);
+  const roofM = new THREE.MeshStandardMaterial({ map: roofTex, roughness: 0.48, metalness: 0.35, side: THREE.DoubleSide });
+  const cladTex = cladTexture().clone(); cladTex.needsUpdate = true; cladTex.repeat.set(W / 14, 1);
+  const cladM = new THREE.MeshStandardMaterial({ map: cladTex, roughness: 0.62, metalness: 0.15 });
+  const cladEnd = new THREE.MeshStandardMaterial({ map: cladTexture(), roughness: 0.62, metalness: 0.15, side: THREE.DoubleSide });
+  const frameM = new THREE.MeshStandardMaterial({ color: C('#2b3238'), roughness: 0.5, metalness: 0.4 });
+  // walls
+  const front = new THREE.Mesh(new THREE.PlaneGeometry(W, Hh), cladM); front.position.set(0, Hh / 2, D / 2); g.add(front);
+  const back = new THREE.Mesh(new THREE.PlaneGeometry(W, Hh), cladM); back.position.set(0, Hh / 2, -D / 2); back.rotation.y = Math.PI; g.add(back);
+  for (const sx of [-1, 1]) { const e = new THREE.Mesh(new THREE.PlaneGeometry(D, Hh), cladEnd); e.position.set(sx * W / 2, Hh / 2, 0); e.rotation.y = sx * Math.PI / 2; g.add(e); }
+  const plinth = box(W + 3, 1.6, D + 3, MAT.concrete); plinth.position.y = 0.8; g.add(plinth);
+  const capF = box(W + 1.4, 1.0, 1.4, frameM); capF.position.set(0, Hh + 0.2, D / 2); g.add(capF);
+  // the sawtooth: rows across the depth, each a slope rising toward the sea with glazing on its face
+  const dR = D / rows, panes = [];
+  for (let r = 0; r < rows; r++) {
+    const zN = -D / 2 + r * dR, zS = zN + dR;
+    const slope = new THREE.Mesh(quad([-W / 2, Hh, zN], [W / 2, Hh, zN], [W / 2, Hh + rise, zS - 0.6], [-W / 2, Hh + rise, zS - 0.6]), roofM); g.add(slope);
+    // gable ends of each tooth
+    for (const sx of [-1, 1]) {
+      const tg = new THREE.BufferGeometry();
+      tg.setAttribute('position', new THREE.Float32BufferAttribute([sx * W / 2, Hh, zN, sx * W / 2, Hh + rise, zS - 0.6, sx * W / 2, Hh, zS - 0.6], 3));
+      tg.computeVertexNormals();
+      g.add(new THREE.Mesh(tg, cladEnd));
     }
-    const mull = box(tw - 2, 1.0, 1.2, MAT.dark); mull.position.set((x0 + x1) / 2, Hh + 12.4, zF - 1.6); t.add(mull);
-    const sill = box(tw - 2, 1.0, 1.2, MAT.dark); sill.position.set((x0 + x1) / 2, Hh + 0.6, zF - 1.6); t.add(sill);
-    const side = new THREE.BufferGeometry();
-    side.setAttribute('position', new THREE.Float32BufferAttribute([x1, Hh, zB, x1, Hh, zF - 2, x1, h1, zF - 2], 3));
-    side.computeVertexNormals();
-    t.add(new THREE.Mesh(side, roofM));
-    g.add(t);
-    teeth.push(panes);
+    // ridge cap and valley gutter
+    const ridge = box(W + 0.8, 0.8, 1.2, frameM); ridge.position.set(0, Hh + rise + 0.2, zS - 0.6); g.add(ridge);
+    const gutter = box(W + 0.8, 0.7, 1.6, frameM); gutter.position.set(0, Hh + 0.1, zS - 0.2); g.add(gutter);
+    // clerestory panes, one per bay, separated by mullions
+    const bw = W / bays;
+    for (let b = 0; b < bays; b++) {
+      const p = new THREE.Mesh(new THREE.PlaneGeometry(bw - 1.6, rise - 1.6), MAT.lampIdle);
+      p.position.set(-W / 2 + bw * (b + 0.5), Hh + rise / 2, zS - 0.55);
+      g.add(p); panes.push({ p, r, b });
+      const mul = box(1.0, rise, 0.9, frameM); mul.position.set(-W / 2 + bw * b, Hh + rise / 2, zS - 0.55); g.add(mul);
+    }
   }
-  // yellow doors on the long side facing the quay
-  for (let i = 0; i < 4; i++) { const d = box(18, 11, 0.8, MAT.ours); d.position.set(-110 + i * 72, 5.5, D / 2 + 0.4); g.add(d); }
-  // cooling units on the end
-  for (let i = 0; i < 3; i++) { const c = box(10, 6, 12, MAT.steel); c.position.set(W / 2 + 7, 3, -24 + i * 22); g.add(c); }
+  // the nearest row lights first: order panes front row first, west to east
+  panes.sort((a, b) => (b.r - a.r) || (a.b - b.b));
+  // roller doors with yellow frames on the quay side
+  for (let i = 0; i < 4; i++) {
+    const fr = box(17, 10.5, 0.6, MAT.ours); fr.position.set(-105 + i * 70, 5.25, D / 2 + 0.3); g.add(fr);
+    const dr = box(15, 9.4, 0.7, C2('#9aa3a8')); dr.position.set(-105 + i * 70, 4.7, D / 2 + 0.5); g.add(dr);
+  }
+  // cooling yard on the east end: fan units with dark grilles
+  for (let i = 0; i < 4; i++) {
+    const u = box(9, 3.6, 9, MAT.offwhite); u.position.set(W / 2 + 8, 1.8, -27 + i * 18); g.add(u);
+    const fan = new THREE.Mesh(new THREE.CircleGeometry(3.2, 20), MAT.dark); fan.rotation.x = -Math.PI / 2; fan.position.set(W / 2 + 8, 3.62, -27 + i * 18); g.add(fan);
+  }
   shadowAll(g);
-  g.userData.panes = teeth.flat();
+  panes.forEach(o => { o.p.castShadow = false; });
+  g.userData.panes = panes.map(o => o.p);
   g.userData.size = [W, D];
+  return g;
+}
+const _c2 = {};
+function C2(hex) { return _c2[hex] || (_c2[hex] = new THREE.MeshStandardMaterial({ color: C(hex), roughness: 0.6, metalness: 0.2 })); }
+
+// the cluster lot beside the hall: a poured slab with rack footings; a wing rises on it when ordered
+export function clusterLot() {
+  const g = new THREE.Group();
+  const slab = box(150, 1.2, 80, MAT.concrete); slab.position.y = 0.6; g.add(slab);
+  const pads = [];
+  for (let i = 0; i < 8; i++) for (let j = 0; j < 4; j++) { const p = box(11, 0.8, 9, MAT.quay); p.position.set(-60 + i * 17, 1.4, -24 + j * 16); g.add(p); pads.push(p); }
+  // surveyor's stakes at the corners: ours
+  const stakes = [];
+  for (const [x, z] of [[-75, -40], [75, -40], [75, 40], [-75, 40]]) { const s = cyl(0.5, 0.5, 6, MAT.ours, 6); s.position.set(x, 3.6, z); g.add(s); stakes.push(s); }
+  // the closed state: a boom of red and white posts and chain around the slab (same language as Ember)
+  const closed = new THREE.Group();
+  const pts = [[-80, -45], [80, -45], [80, 45], [-80, 45], [-80, -45]];
+  for (let k = 0; k < pts.length - 1; k++) {
+    const [a, b] = [pts[k], pts[k + 1]]; const len = Math.hypot(b[0] - a[0], b[1] - a[1]); const n = Math.round(len / 16);
+    for (let i = 0; i < n; i++) { const t = i / n; const x = a[0] + (b[0] - a[0]) * t, z = a[1] + (b[1] - a[1]) * t;
+      const post = cyl(0.7, 0.8, 5, i % 2 ? MAT.white : MAT.red, 8); post.position.set(x, 3.2, z); closed.add(post); }
+    const chain = box(Math.abs(b[0] - a[0]) || 1.2, 0.7, Math.abs(b[1] - a[1]) || 1.2, MAT.red); chain.position.set((a[0] + b[0]) / 2, 4.6, (a[1] + b[1]) / 2); closed.add(chain);
+  }
+  closed.visible = false; g.add(closed);
+  // the wing: steel frame, rising with installation; its roof repeats the hall's sawtooth
+  const wing = new THREE.Group();
+  const steel = MAT.steel;
+  for (let i = 0; i <= 6; i++) for (let j = 0; j <= 3; j++) { const c = box(1.2, 13, 1.2, steel); c.position.set(-66 + i * 22, 7.5, -36 + j * 24); wing.add(c); }
+  for (let j = 0; j <= 3; j++) { const b = box(134, 1.2, 1.2, steel); b.position.set(0, 14, -36 + j * 24); wing.add(b); }
+  const roof = computeHall({ W: 140, D: 74, Hh: 0.01, rows: 3, bays: 6, rise: 7 });
+  roof.position.y = 13.5; wing.add(roof); wing.userData.roof = roof;
+  wing.visible = false; g.add(wing);
+  shadowAll(g);
+  g.userData = { slab, pads, stakes, closed, wing, roof };
   return g;
 }
 
@@ -431,10 +565,33 @@ export function gpuContainer(ghost = false) {
 
 export function gantryCrane() {
   const g = new THREE.Group();
-  for (const x of [-36, 36]) for (const z of [-14, 14]) { const l = box(2.4, 44, 2.4, MAT.ours); l.position.set(x, 22, z); g.add(l); }
-  for (const x of [-36, 36]) { const b = box(2.6, 3, 31, MAT.ours); b.position.set(x, 43, 0); g.add(b); }
-  for (const z of [-14, 14]) { const b = box(76, 3.6, 2.6, MAT.ours); b.position.set(0, 45, z); g.add(b); }
-  const trolley = box(8, 4, 30, MAT.dark); trolley.position.set(8, 46, 0); g.add(trolley);
+  const M = MAT.ours, Md = MAT.oursDark;
+  const legH = 42, span = 76, gauge = 30;
+  // each side: an A-frame of two tapered legs with a sill beam and diagonal bracing
+  for (const sx of [-1, 1]) {
+    const x = sx * span / 2;
+    for (const sz of [-1, 1]) {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.5, legH, 6), M);
+      leg.position.set(x, legH / 2, sz * gauge / 2 * 0.86); leg.rotation.x = sz * 0.07; g.add(leg);
+    }
+    const sill = box(4, 2.2, gauge + 6, Md); sill.position.set(x, 1.1, 0); g.add(sill);
+    for (const [y0, y1, s] of [[4, 20, 1], [20, 36, -1]]) {
+      const len = Math.hypot(y1 - y0, gauge * 0.8); const br = box(0.6, len, 0.6, M);
+      br.position.set(x, (y0 + y1) / 2, 0); br.rotation.x = s * Math.atan2(gauge * 0.8, y1 - y0); g.add(br);
+    }
+    const tie = box(1.2, 1.2, gauge, M); tie.position.set(x, 20, 0); g.add(tie);
+    for (const sz of [-1, 1]) { const wheel = box(5, 1.6, 2.4, MAT.dark); wheel.position.set(x, 0.4, sz * (gauge / 2 + 1)); g.add(wheel); }
+  }
+  // twin box girders with a walkway and a trolley
+  for (const sz of [-1, 1]) {
+    const gird = box(span + 10, 4.2, 2.2, M); gird.position.set(0, legH + 1.6, sz * 7); g.add(gird);
+    for (let i = 0; i < 10; i++) { const st = box(0.4, 3.4, 0.3, Md); st.position.set(-span / 2 + i * span / 9, legH + 1.6, sz * 8.2); g.add(st); }
+  }
+  const walk = box(span + 6, 0.4, 12, Md); walk.position.set(0, legH - 0.6, 0); g.add(walk);
+  const trolley = roundedBox(9, 4, 16, 1.0, MAT.white); trolley.position.set(10, legH + 3.7, 0); g.add(trolley);
+  const cab = roundedBox(4.5, 3.6, 4.5, 0.8, MAT.white); cab.position.set(-span / 2 + 6, legH - 4.6, 9); g.add(cab);
+  const cabWin = box(4.6, 1.4, 4.6, MAT.glass); cabWin.position.set(-span / 2 + 6, legH - 2.2, 9); g.add(cabWin);
+  const hook = cyl(0.15, 0.15, 18, MAT.dark, 4); hook.position.set(10, legH - 7, 0); g.add(hook);
   shadowAll(g);
   return g;
 }

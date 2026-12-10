@@ -24,6 +24,16 @@ export async function setupShot(name, api) {
     case 'system-compute': api.setPencil(api.presetOrder('B')); api.focusSystem('compute', true); break;
     case 'system-data': api.focusSystem('data', true); break;
     case 'system-money': api.focusSystem('money', true); break;
+    case 'system-progression': api.focusSystem('progression', true); break;
+    // the hall cannot pay for a bay: reached by play (lease the bays, dig a bay, three moons pass)
+    case 'unaffordable': {
+      api.setPencil(api.presetOrder('B')); api.ink();
+      api.setPencil({ kind: 'cluster', actions: [{ type: 'buyCluster' }] }); api.ink();
+      for (let i = 0; i < 3; i++) { api.rebuildNow(); api.passMonth(); api.finishMonth(); }
+      api.rebuildNow(); app.hover = 'cluster'; app.labelsDirty = true; break; }
+    case 'withdraw': { // two orders inked, the first withdrawn: the second survives
+      api.setPencil({ kind: 'bid', actions: [{ type: 'bid', contract: 'corran-cable' }] }); api.ink();
+      A(); api.ink(); api.withdraw('bid'); break; }
     case 'swing': api.pullBack(); app.angle = 0.42; api.rebuild(); break; // the cut swung through Halde, in plan
     case 'swung': app.angle = 0.42; api.rebuild(); break; // and the section cut along it
     case 'states': api.setPencil(api.presetOrder('C')); app.hover = 'kittiwake'; app.labelsDirty = true; break;
@@ -34,19 +44,23 @@ export async function setupShot(name, api) {
   }
 }
 
-// A late-season basin. The sim is played forward for real (choose A, twelve months pass),
-// then the state is cloned and extended in this function with regions, hulls and open
-// matters the sim's scenario does not contain. Marked on screen as fabricated.
+// A late-season basin. The sim is played forward for real: Petrel to the Banks at moon 14,
+// the bid won at 17, a bay dug that moon, Petrel sent into Ember Ridge and Kittiwake to the
+// trench at 21, through to moon 26. Every figure in the hall, the farm and the frontier is
+// the sim's. Then the state is cloned and extended in this function with regions, hulls and
+// open matters the scenario does not contain. Marked on screen as extended by hand.
 function lateState(api) {
   const { app } = api; const gm = app.game;
-  gm.choose('A'); for (let i = 0; i < 12; i++) gm.endTurn();
+  gm.choose('A'); for (let i = 0; i < 3; i++) gm.endTurn();
+  gm.do({ type: 'buyCluster' }); for (let i = 0; i < 4; i++) gm.endTurn();
   gm.do({ type: 'assign', vessel: 'petrel', region: 'ember', domain: 'bathymetry', turns: 6 });
   gm.do({ type: 'assign', vessel: 'kittiwake', region: 'corran', domain: 'bathymetry', turns: 6 });
+  for (let i = 0; i < 5; i++) gm.endTurn();
   const s = clone(gm.state);
   const reg = (id, name, cov, unlocked = true) => ({ id, name, unlocked, coverage: { bathymetry: cov[0], currents: cov[1], seabed: cov[2], biology: cov[3], acoustics: cov[4], weather: cov[5] } });
   s.regions.push(reg('skerry', 'Skerry Flats', [0.58, 0.4, 0.46, 0.5, 0.2, 0.6]), reg('gannet', 'Gannet Rise', [0.34, 0.2, 0.18, 0.3, 0.1, 0.4]), reg('orme', 'Orme Deep', [0.12, 0.05, 0.02, 0.02, 0.04, 0.2]), reg('sable', 'Sable Reach', [0.22, 0.3, 0.1, 0.12, 0.05, 0.5]));
   const hull = (id, name, kind, region, status, extra = {}) => ({ id, name, kind, klass: kind === 'auv' ? 'Autonomous sub' : 'Survey vessel', status, region, task: status === 'surveying' ? { domain: 'bathymetry', progress: 2, length: 6, paused: null } : null, condition: 0.85, upkeep: 0.08, rate: 0.05, transit: 0, ...extra });
-  s.fleet.push(hull('fulmar', 'Fulmar', 'vessel', 'skerry', 'surveying'), hull('shearwater', 'Shearwater', 'vessel', 'orme', 'surveying'), hull('guillemot', 'Guillemot', 'vessel', 'gannet', 'surveying'), hull('auv-4', 'AUV Puffin', 'auv', 'corran', 'surveying', { risk: 0.1 }));
+  s.fleet.push(hull('fulmar', 'Fulmar', 'vessel', 'vesper', 'surveying'), hull('shearwater', 'Shearwater', 'vessel', 'orme', 'surveying'), hull('guillemot', 'Guillemot', 'vessel', 'halde', 'surveying'), hull('auv-4', 'AUV Puffin', 'auv', 'corran', 'surveying', { risk: 0.1 }));
   s.contracts.push(
     { id: 'orme-cable', name: 'Orme Deep Cable Landing', short: 'Orme cable landing', client: 'Southern grid', status: 'open', region: 'orme', needs: [{ data: 'bathymetry', min: 0.4 }], payout: 2.2, deadline: s.turn + 5, bidders: ['player', 'meridian'] },
     { id: 'skerry-farms', name: 'Skerry Flats Aquaculture Siting', short: 'Skerry fish farms', client: 'Skerry cooperative', status: 'open', region: 'skerry', needs: [{ model: 'shoal', min: 0.72 }], payout: 1.1, deadline: s.turn + 3, bidders: ['player', 'tidewright'] },
@@ -64,6 +78,10 @@ function lateState(api) {
 function turnOne(api) {
   const { app } = api; const gm = app.game; const s = clone(gm.state);
   s.turn = 1; s.decided = null; s.actionsThisTurn = [];
+  // a smaller company: tier one, sixteen units of its own, no lease, nothing on order
+  s.company.tier = 1; s.company.tierName = 'Coastal outfit'; s.company.reputation = 48; s.company.cash = 2.1;
+  s.gpu.owned = 16; s.gpu.leased = 0; s.gpu.blocks = []; s.gpu.cluster = null; s.gpu.training = 8; s.gpu.inference = 8;
+  s.history = [];
   for (const r of s.regions) for (const d of Object.keys(r.coverage)) r.coverage[d] = Math.round(r.coverage[d] * (r.id === 'shelf' ? 0.55 : 0.2) * 1000) / 1000;
   for (const c of s.contracts) if (c.id === 'vesper-wind') { c.status = 'open'; c.bidders = []; }
   s.fleet = s.fleet.filter(v => v.id === 'petrel' || v.id === 'kittiwake'); s.fleet.forEach(v => { v.status = 'in-port'; v.region = 'shelf'; v.task = null; v.maintenanceLeft = 0; });

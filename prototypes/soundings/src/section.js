@@ -6,9 +6,11 @@ import { WORLD, HOME, beamPoint, elevAt, priorAt, regionAt, sedimentAt, project,
 import { coverage, regionKnowledge, bathySigma } from './adapter.js';
 import { clamp, lerp, mulberry } from './util.js';
 
-export const SEC = { W: 1920, H: 1080, WL: 322, x0: 110, A: 6.0, p: 0.56, landK: 0.85 };
-export const Yd = (D) => SEC.WL + SEC.A * Math.pow(Math.max(0, D), SEC.p);
-export const Dy = (y) => Math.pow(Math.max(0, (y - SEC.WL) / SEC.A), 1 / SEC.p);
+// Depth is drawn on a log scale (shallow water opened up, the deep compressed): the
+// shelf, the Banks and the strait get the frame; the trench plunges out of it.
+export const SEC = { W: 1920, H: 1080, WL: 262, x0: 110, A: 170, D0: 20, landK: 0.85 };
+export const Yd = (D) => SEC.WL + SEC.A * Math.log(1 + Math.max(0, D) / SEC.D0);
+export const Dy = (y) => SEC.D0 * (Math.exp(Math.max(0, y - SEC.WL) / SEC.A) - 1);
 
 const N = 400, NDRAW = 16, NF = 40, ELL = 8.5; // samples, draws, Fourier features, length-scale (km)
 const BAND = 3.2; // km either side of the beam that a sounding pins

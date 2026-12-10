@@ -62,8 +62,8 @@ export function readPreview(game, opt, turns = 4) {
   const f = p.frames, lo = p.low, hi = p.high;
   const at = (arr, turn) => arr.find(x => x.turn === turn) || arr[arr.length - 1];
   const cs = game.state.contracts;
-  const deadline = (cs.find(c => c.id === 'vesper-wind') || {}).deadline || 17;
-  const renewal = (cs.find(c => c.id === 'halde-shipping') || {}).renewsAt || 18;
+  const deadline = (cs.find(c => c.id === 'vesper-wind') || {}).deadline ?? null;
+  const renewal = (cs.find(c => c.id === 'halde-shipping') || {}).renewsAt ?? null;
   const ev = p.events;
   const vesperEv = ev.find(e => e.contract === 'vesper-wind');
   const vesperLo = p.lowEvents.find(e => e.contract === 'vesper-wind');

@@ -40,6 +40,12 @@ body.notext #labels, body.notext #mark { display: none; }
 .lab.note.good { color: #17406e; }
 .lab.note.bad, .lab.note.warn { color: #7a2d12; }
 .lab.state.off b, .lab.state.lock b { color: var(--ink-2); }
+.lab.ask b { font-size: 22px; font-weight: 660; font-stretch: 104%; color: #14306f; }
+.lab.ask .sub { font-size: 15px; color: #2c3a5c; }
+.lab.done b { color: var(--cobalt-ink); font-size: 17px; }
+.lab.flash { font-size: 16px; font-weight: 600; color: #6b2c12; }
+.lab .sub.short, .lab.state.short .sub { color: #8d3b1c; }
+.lab.state.short b { color: #7a2d12; }
 .lab.region .row { display: flex; justify-content: space-between; gap: 18px; font-size: 14px; font-weight: 450; color: var(--ink-2); min-width: 190px; }
 .lab.region .row .v { color: var(--ink); font-weight: 560; }
 /* smaller screens: the room shrinks, the type must not crowd it */

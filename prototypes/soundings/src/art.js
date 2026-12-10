@@ -14,6 +14,7 @@ export const VESSEL_KINDS = {
   meridian: { L: 128, free: 12, draft: 9, hull: P.meridian, deck: '#eef0f2', accent: '#33425a' },
   cargo: { L: 230, free: 16, draft: 12, hull: '#ffffff', deck: '#ffffff', accent: '#ffffff' },
   pilot: { L: 54, free: 7, draft: 5, hull: '#ffffff', deck: '#ffffff', accent: '#ffffff' },
+  ctv: { L: 50, free: 8, draft: 5, hull: P.ours, deck: WHITE, accent: P.oursDeep },
 };
 
 function hullPath(g, L, free, draft, bowRise = 1.0) {
@@ -56,6 +57,7 @@ export function drawVessel(g, x, y, kindName, opts = {}) {
   g.restore();
   if (kindName === 'cargo') drawCargoTop(g, L, free, stroke || WHITE, strokeOnly, s);
   else if (kindName === 'pilot') drawPilotTop(g, L, free, stroke || WHITE, strokeOnly, s);
+  else if (kindName === 'ctv') drawCtvTop(g, L, free, strokeOnly, stroke, s);
   else drawSuperstructure(g, kindName, k, strokeOnly, stroke, s, opts);
   g.restore();
 }
@@ -134,6 +136,14 @@ function drawPilotTop(g, L, f, col, strokeOnly, s) {
   else { g.fillStyle = WHITE; g.fillRect(-8, deck - 10, 18, 10); g.fillStyle = GLASS; g.fillRect(-5, deck - 8, 12, 2.4); }
   g.restore();
 }
+// crew transfer vessel: the follow-on maintenance contract's boat at the turbines
+function drawCtvTop(g, L, f, strokeOnly, stroke, s) {
+  const deck = -f * 0.86;
+  box(g, -6, deck - 11, 20, 11, WHITE, strokeOnly, stroke, s, 2);
+  if (!strokeOnly) { g.fillStyle = GLASS; g.fillRect(-3, deck - 8, 14, 2.6); }
+  line(g, [4, deck - 11, 4, deck - 22], 1.2 / s, strokeOnly ? stroke : '#3a4654');
+  line(g, [16, deck, 24, deck - 4], 2 / s, strokeOnly ? stroke : P.oursDeep); // the bow fender that pushes on the tower
+}
 function drawAUVShape(g, s, strokeOnly, stroke) {
   g.save(); g.scale(s, s);
   g.beginPath(); g.moveTo(-14, 0); g.quadraticCurveTo(-14, -4, -8, -4); g.lineTo(9, -4); g.quadraticCurveTo(15, -3.6, 16, 0); g.quadraticCurveTo(15, 3.6, 9, 4); g.lineTo(-8, 4); g.quadraticCurveTo(-14, 4, -14, 0); g.closePath();
@@ -160,7 +170,8 @@ export function drawTurbine(g, x, wl, seabedY, height, rot, state, t = 0) {
   // monopile into the seabed
   g.lineWidth = ghost ? 1.2 : 2.4; g.strokeStyle = ghost ? rgba('#ffffff', 0.85) : rgba(col === '#ffffff' ? '#f4f2ec' : col, 0.95);
   if (ghost) g.setLineDash([4, 4]);
-  g.beginPath(); g.moveTo(x, wl); g.lineTo(x, seabedY + 8); g.stroke();
+  // a planned turbine marks only its pile head; a built one is driven into the seabed
+  if (ghost) { g.beginPath(); g.moveTo(x, wl); g.lineTo(x, wl + 16); g.stroke(); } else { g.beginPath(); g.moveTo(x, wl); g.lineTo(x, seabedY + 8); g.stroke(); }
   // tower
   g.beginPath(); g.moveTo(x - 2.6, wl - 2); g.lineTo(x - 1.4, top + 4); g.lineTo(x + 1.4, top + 4); g.lineTo(x + 2.6, wl - 2); g.closePath();
   if (ghost) { g.lineWidth = 1.1; g.strokeStyle = rgba('#ffffff', state === 'likely' ? 1 : 0.9); g.stroke(); }
@@ -203,22 +214,23 @@ export function drawLantern(g, x, y, glow = 1, t = 0) {
 }
 
 // ---------- the Lantern Hall: vaulted bays carved into pale stone ----------
-// lamps: array of 'train' | 'serve' | 'idle' ; bayKind: 'owned' | 'leased' | 'block' | 'offer' | 'cluster'
+// Compute is lanterns: each bay holds sixteen hung lamps (one per unit). Training lamps
+// burn orange, serving lamps warm white, idle lamps hang dark. Never a grid of dots.
+// lamps: array of 'train' | 'serve' | 'idle' ; bayKind: 'owned' | 'leased' | 'block' | 'offer' | 'cluster' | 'future'
 export function drawBay(g, x, y, w, h, lamps, bayKind, opts = {}) {
   const t = opts.t || 0; const pencil = opts.pencil; const hover = opts.hover;
   g.save();
-  // vault shape
   const r = w / 2;
   const vault = () => { g.beginPath(); g.moveTo(x, y + h); g.lineTo(x, y + r); g.arc(x + r, y + r, r, Math.PI, 0); g.lineTo(x + w, y + h); g.closePath(); };
-  if (bayKind === 'offer' || bayKind === 'cluster') {
+  if (bayKind === 'offer' || bayKind === 'cluster' || bayKind === 'future') {
     vault();
-    g.fillStyle = rgba(P.cap, hover ? 0.55 : 0.25); g.fill();
-    g.setLineDash(bayKind === 'cluster' ? [2, 3] : [5, 4]); g.lineWidth = hover ? 1.8 : 1.2; g.strokeStyle = hover ? P.ours : rgba(P.ink2, 0.75); g.stroke(); g.setLineDash([]);
+    g.fillStyle = rgba(P.cap, hover ? 0.55 : bayKind === 'future' ? 0.12 : 0.25); g.fill();
+    g.setLineDash(bayKind === 'offer' ? [5, 4] : [2, 3]); g.lineWidth = hover ? 1.8 : 1.2; g.strokeStyle = hover ? P.ours : rgba(P.ink2, bayKind === 'future' ? 0.45 : 0.75); g.stroke(); g.setLineDash([]);
     if (bayKind === 'offer') { // a door, ajar
       g.strokeStyle = hover ? P.ours : rgba(P.ink2, 0.7); g.lineWidth = 1.2;
       g.beginPath(); g.moveTo(x + w * 0.5, y + h); g.lineTo(x + w * 0.5, y + r * 0.9); g.stroke();
       g.beginPath(); g.arc(x + w * 0.5 - 4, y + h * 0.66, 1.6, 0, Math.PI * 2); g.fillStyle = g.strokeStyle; g.fill();
-    } else { // scaffold
+    } else if (bayKind === 'cluster') { // scaffold
       g.strokeStyle = rgba(P.ink2, 0.5); g.lineWidth = 1;
       for (let i = 1; i < 4; i++) { g.beginPath(); g.moveTo(x + 3, y + h - i * h / 4); g.lineTo(x + w - 3, y + h - i * h / 4); g.stroke(); }
       g.beginPath(); g.moveTo(x + 4, y + h); g.lineTo(x + w - 4, y + r); g.moveTo(x + w - 4, y + h); g.lineTo(x + 4, y + r); g.stroke();
@@ -227,29 +239,94 @@ export function drawBay(g, x, y, w, h, lamps, bayKind, opts = {}) {
   }
   // interior: warm-lit stone, not a dark box
   const load = lamps.filter(l => l !== 'idle').length / Math.max(1, lamps.length);
-  const ig = g.createRadialGradient(x + r, y + h * 0.6, 2, x + r, y + h * 0.6, h * 0.9);
-  ig.addColorStop(0, pencil ? rgba('#ffe2bd', 0.5) : mixWarm(load)); ig.addColorStop(1, pencil ? rgba('#e9dcc8', 0.35) : '#d9cdb8');
+  const ig = g.createRadialGradient(x + r, y + h * 0.55, 2, x + r, y + h * 0.6, h * 0.95);
+  ig.addColorStop(0, pencil ? rgba('#ffe2bd', 0.55) : mixWarm(load)); ig.addColorStop(1, pencil ? rgba('#e9dcc8', 0.4) : '#d6c8b0');
   vault(); g.fillStyle = ig; g.fill();
-  // lamps (4 columns)
-  const cols = 4, rows = Math.ceil(lamps.length / cols); const px = w / (cols + 1), py = (h - r * 0.55) / (rows + 1);
+  // hung lamps: two staggered rows of eight, on cords of different lengths
+  const n = lamps.length; const top = y + r * 0.35;
   lamps.forEach((l, i) => {
-    const cx = x + px * (1 + (i % cols)), cy = y + r * 0.55 + py * (1 + Math.floor(i / cols));
-    const flick = 0.85 + 0.15 * Math.sin(t * 3 + i * 1.7);
-    if (l === 'idle') { g.fillStyle = rgba(P.stone3, 0.55); g.beginPath(); g.arc(cx, cy, 2.2, 0, Math.PI * 2); g.fill(); return; }
+    const row = i % 2, col = Math.floor(i / 2); const cols = Math.ceil(n / 2);
+    const cx = x + 6 + (w - 12) * ((col + (row ? 0.75 : 0.25)) / cols);
+    const archTop = y + r - Math.sqrt(Math.max(0, r * r - (cx - x - r) ** 2)) + 2;
+    const len = 12 + 26 * frac(Math.sin(i * 12.9898 + x * 0.17) * 43758.5) + row * 14;
+    const cy = Math.max(top, archTop) + len;
+    g.strokeStyle = rgba(P.stone3, 0.55); g.lineWidth = 0.7; g.beginPath(); g.moveTo(cx, archTop); g.lineTo(cx, cy - 3); g.stroke();
+    const flick = 0.86 + 0.14 * Math.sin(t * 2.4 + i * 1.7);
+    if (l === 'idle') { g.strokeStyle = rgba(P.stone3, 0.8); g.lineWidth = 1; g.beginPath(); g.roundRect(cx - 1.8, cy - 3, 3.6, 5.4, 1.4); g.stroke(); return; }
     const c = l === 'train' ? P.lampTrain : P.lampWarm;
-    const hg = g.createRadialGradient(cx, cy, 0, cx, cy, 8);
-    hg.addColorStop(0, rgba(c, (pencil ? 0.45 : 0.75) * flick)); hg.addColorStop(1, rgba(c, 0));
-    g.fillStyle = hg; g.beginPath(); g.arc(cx, cy, 8, 0, Math.PI * 2); g.fill();
-    g.fillStyle = l === 'train' ? (pencil ? rgba(P.ours, 0.7) : P.ours) : (pencil ? rgba('#fff3dc', 0.7) : '#fff6e4');
-    g.beginPath(); g.arc(cx, cy, 2.6, 0, Math.PI * 2); g.fill();
+    const hg = g.createRadialGradient(cx, cy, 0, cx, cy, 9);
+    hg.addColorStop(0, rgba(c, (pencil ? 0.45 : 0.8) * flick)); hg.addColorStop(1, rgba(c, 0));
+    g.fillStyle = hg; g.beginPath(); g.arc(cx, cy, 9, 0, Math.PI * 2); g.fill();
+    g.fillStyle = l === 'train' ? (pencil ? rgba(P.ours, 0.7) : P.ours) : (pencil ? rgba('#fff3dc', 0.7) : '#fff7e8');
+    g.beginPath(); g.roundRect(cx - 1.9, cy - 3, 3.8, 5.6, 1.5); g.fill();
   });
   // vault edge
   vault(); g.lineWidth = hover ? 2 : 1.4; g.strokeStyle = hover ? P.ours : (bayKind === 'owned' ? rgba(P.stone3, 0.95) : rgba(P.oursDeep, 0.9));
   if (bayKind !== 'owned') g.setLineDash(bayKind === 'block' ? [3, 3] : [6, 3]);
-  if (pencil) { g.setLineDash([5, 4]); g.strokeStyle = P.ours; }
+  if (pencil) { g.setLineDash([4, 4]); g.strokeStyle = P.ink2; }
   g.stroke(); g.setLineDash([]);
-  // floor
   g.fillStyle = rgba(P.stone3, 0.8); g.fillRect(x - 2, y + h, w + 4, 2);
   g.restore();
 }
+const frac = (v) => v - Math.floor(v);
 function mixWarm(load) { const a = 0.55 + 0.4 * load; return rgba('#ffe6bf', a); }
+
+// a person, 7 px tall: the company is people as well as lamps
+export function drawFigure(g, x, y, step = 0, col = '#3a4654') {
+  g.save(); g.fillStyle = col; g.strokeStyle = col; g.lineWidth = 1.3; g.lineCap = 'round';
+  g.beginPath(); g.arc(x, y - 7.2, 1.5, 0, Math.PI * 2); g.fill();
+  g.beginPath(); g.moveTo(x, y - 5.6); g.lineTo(x, y - 2.4); g.stroke();
+  const s = Math.sin(step) * 1.6; g.beginPath(); g.moveTo(x, y - 2.4); g.lineTo(x - s, y); g.moveTo(x, y - 2.4); g.lineTo(x + s, y); g.stroke();
+  g.restore();
+}
+
+// the wind consortium's met mast: the client's own instrument, from whose arms the
+// bidders' lines hang; the client's mark is a white bar on its jacket
+export function drawMast(g, x, wl, seabedY, opts = {}) {
+  g.save(); g.lineJoin = 'round';
+  const top = wl - 78, deck = wl - 12;
+  // jacket below water
+  g.strokeStyle = rgba('#ffffff', 0.7); g.lineWidth = 1.4;
+  g.beginPath(); g.moveTo(x - 7, wl); g.lineTo(x - 10, seabedY + 4); g.moveTo(x + 7, wl); g.lineTo(x + 10, seabedY + 4); g.stroke();
+  g.lineWidth = 0.8; for (let y = wl + 14; y < seabedY - 8; y += 26) { g.beginPath(); g.moveTo(x - 7 - (y - wl) * 0.01, y); g.lineTo(x + 7 + (y - wl + 26) * 0.01, y + 26); g.stroke(); }
+  // lattice tower above water
+  g.strokeStyle = '#f6f4ef'; g.lineWidth = 1.6;
+  g.beginPath(); g.moveTo(x - 6, deck); g.lineTo(x - 2, top); g.moveTo(x + 6, deck); g.lineTo(x + 2, top); g.stroke();
+  g.strokeStyle = rgba(P.ink2, 0.55); g.lineWidth = 0.7;
+  for (let y = deck - 2; y > top + 6; y -= 10) { const w0 = 6 - (deck - y) / (deck - top) * 4; g.beginPath(); g.moveTo(x - w0, y); g.lineTo(x + w0 - 0.6, y - 10); g.stroke(); }
+  g.strokeStyle = rgba(P.ink2, 0.7); g.lineWidth = 1; g.beginPath(); g.moveTo(x - 6, deck); g.lineTo(x - 2, top); g.moveTo(x + 6, deck); g.lineTo(x + 2, top); g.stroke();
+  // platform and the two arms
+  g.fillStyle = '#f6f4ef'; g.fillRect(x - 14, deck, 28, 4); g.strokeStyle = rgba(P.ink2, 0.6); g.strokeRect(x - 14, deck, 28, 4);
+  const arm = opts.arm || 22;
+  g.strokeStyle = '#f6f4ef'; g.lineWidth = 2; g.beginPath(); g.moveTo(x - arm - 4, top + 14); g.lineTo(x + arm + 4, top + 14); g.stroke();
+  g.strokeStyle = rgba(P.ink2, 0.6); g.lineWidth = 0.8; g.beginPath(); g.moveTo(x - arm - 4, top + 15.5); g.lineTo(x + arm + 4, top + 15.5); g.stroke();
+  // anemometer and vane at the top
+  g.strokeStyle = rgba(P.ink2, 0.8); g.lineWidth = 1; g.beginPath(); g.moveTo(x, top); g.lineTo(x, top - 10); g.stroke();
+  const sp = (opts.t || 0) * 6; for (let i = 0; i < 3; i++) { const a = sp + i * 2.09; g.beginPath(); g.arc(x + Math.cos(a) * 4, top - 10 + Math.sin(a) * 1.2, 1.3, 0, Math.PI * 2); g.fillStyle = rgba(P.ink2, 0.8); g.fill(); }
+  g.restore();
+  return { armY: top + 14 };
+}
+// a spar buoy: the float a bid line hangs from where there is no mast
+export function drawBuoy(g, x, wl, col, t = 0) {
+  g.save(); const b = Math.sin(t * 1.3 + x) * 1.2;
+  g.translate(x, wl + b);
+  g.fillStyle = rgba(col, 0.35); g.fillRect(-2.5, 0, 5, 10);
+  g.beginPath(); g.moveTo(-5, 0); g.lineTo(-3, -18); g.lineTo(3, -18); g.lineTo(5, 0); g.closePath(); g.fillStyle = col; g.fill();
+  g.fillStyle = '#fbfaf6'; g.fillRect(-4, -10, 8, 3.2);
+  g.strokeStyle = rgba(P.ink, 0.7); g.lineWidth = 1; g.beginPath(); g.moveTo(0, -18); g.lineTo(0, -27); g.stroke();
+  g.beginPath(); g.moveTo(-4, -24); g.lineTo(4, -24); g.stroke();
+  g.restore();
+  return { topY: wl - 24 };
+}
+// a hydrothermal vent on the ridge: shimmering warm water rising from a chimney
+export function drawVent(g, x, y, t, alpha = 1, h = 150) {
+  g.save(); g.globalAlpha *= alpha;
+  g.fillStyle = rgba('#6b5b5e', 0.9); g.beginPath(); g.moveTo(x - 5, y + 2); g.lineTo(x - 2, y - 14); g.lineTo(x + 2, y - 14); g.lineTo(x + 5, y + 2); g.closePath(); g.fill();
+  const gl = g.createRadialGradient(x, y - 14, 0, x, y - 14, 14); gl.addColorStop(0, rgba('#ffb27a', 0.9)); gl.addColorStop(1, rgba('#ffb27a', 0)); g.fillStyle = gl; g.beginPath(); g.arc(x, y - 14, 14, 0, Math.PI * 2); g.fill();
+  for (let k = 0; k < 4; k++) {
+    g.beginPath(); const ph = t * 1.1 + k * 1.7 + x;
+    for (let yy = y - 14; yy > y - 14 - h; yy -= 4) { const f = (y - 14 - yy) / h; const xx = x + Math.sin(yy * 0.06 + ph) * (2 + f * 14) + f * 10 * Math.sin(ph * 0.4); yy === y - 14 ? g.moveTo(xx, yy) : g.lineTo(xx, yy); }
+    g.strokeStyle = rgba(k % 2 ? '#ffd0a6' : P.ember, (0.5 - k * 0.09)); g.lineWidth = 2.4 - k * 0.4; g.stroke();
+  }
+  g.restore();
+}

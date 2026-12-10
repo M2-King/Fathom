@@ -6,18 +6,21 @@ import { HARBOUR, ANCHOR, VOLCANOES, REGIONS } from './basin.js';
 import { PALETTE } from './world.js';
 import { fbm, mulberry, smooth } from './noise.js';
 
-const SHIP = 2.0; // hulls are drawn 2x so they read at sea distances
+const SHIP = 2.6; // hulls are drawn 2.6x so they read at sea distances
 
 // warm concrete paving with joints and weathering, drawn on a canvas
 function apronMaterial() {
   const c = document.createElement('canvas'); c.width = 1024; c.height = 256;
   const x = c.getContext('2d');
-  x.fillStyle = '#a59d90'; x.fillRect(0, 0, 1024, 256);
+  x.fillStyle = '#b7afa2'; x.fillRect(0, 0, 1024, 256);
   for (let i = 0; i < 2600; i++) { const a = Math.random(); x.fillStyle = `rgba(${a > 0.5 ? 255 : 60},${a > 0.5 ? 250 : 55},${a > 0.5 ? 240 : 50},${0.02 + Math.random() * 0.04})`; const r = 4 + Math.random() * 40; x.beginPath(); x.arc(Math.random() * 1024, Math.random() * 256, r, 0, 7); x.fill(); }
-  x.strokeStyle = 'rgba(70,64,56,0.35)'; x.lineWidth = 1.2;
-  for (let i = 0; i <= 1024; i += 32) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i, 256); x.stroke(); }
-  for (let j = 0; j <= 256; j += 32) { x.beginPath(); x.moveTo(0, j); x.lineTo(1024, j); x.stroke(); }
-  x.fillStyle = 'rgba(246,194,28,0.85)'; x.fillRect(0, 6, 1024, 3); // quay edge safety line
+  // faint slab joints, staggered like poured bays, and a crane rail pair along the edge
+  x.strokeStyle = 'rgba(80,72,62,0.10)'; x.lineWidth = 1;
+  for (let i = 0; i <= 1024; i += 48) { x.beginPath(); x.moveTo(i + ((i / 48) % 2) * 6, 18); x.lineTo(i, 256); x.stroke(); }
+  for (let j = 18; j <= 256; j += 60) { x.beginPath(); x.moveTo(0, j); x.lineTo(1024, j); x.stroke(); }
+  for (let i = 0; i < 60; i++) { x.fillStyle = `rgba(60,56,50,${0.04 + Math.random() * 0.05})`; x.beginPath(); x.ellipse(Math.random() * 1024, 30 + Math.random() * 220, 6 + Math.random() * 30, 2 + Math.random() * 6, Math.random() * 3, 0, 7); x.fill(); }
+  x.fillStyle = 'rgba(40,40,42,0.55)'; x.fillRect(0, 22, 1024, 1.6); x.fillRect(0, 34, 1024, 1.6);
+  x.fillStyle = 'rgba(246,194,28,0.9)'; x.fillRect(0, 8, 1024, 2.4); // quay edge safety line
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   return new THREE.MeshStandardMaterial({ map: t, roughness: 0.95 });
 }
@@ -43,6 +46,41 @@ export class Stage {
     this.pv = new THREE.Group(); this.preview.add(this.pv); // per-preview ribbons
     this.course = new THREE.Group(); world.scene.add(this.course); // committed courses
     this.extraVessels = {}; this.extraAuvs = {};
+    // the ordered cluster's wing, in pencil, for its preview
+    const gw = P.clusterLot().userData.wing; gw.visible = false;
+    gw.traverse(o => { if (o.isMesh) { o.material = MAT.ghostOurs; o.castShadow = false; } });
+    gw.position.set(HARBOUR.clusterLot[0], 6.5, HARBOUR.clusterLot[1]); this.preview.add(gw); this.ghostWing = gw;
+    // a client that leaves us, in pencil: the shipping alliance's hull sailing for Abyssal's port
+    this.ghostClient = P.containerShip(1); this.ghostClient.scale.setScalar(SHIP);
+    this.ghostClient.traverse(o => { if (o.isMesh) { o.material = MAT.ghostAbyssal; o.castShadow = false; } });
+    this.ghostClient.visible = false; this.preview.add(this.ghostClient);
+    // ink: the committed future, drawn solid until the month runs
+    this.inkMat = {
+      ours: new THREE.MeshStandardMaterial({ color: PALETTE.ours, roughness: 0.4, transparent: true, opacity: 0.94, depthWrite: true, emissive: PALETTE.ours, emissiveIntensity: 0.12 }),
+      abyssal: new THREE.MeshStandardMaterial({ color: PALETTE.abyssal, roughness: 0.4, transparent: true, opacity: 0.94, depthWrite: true, emissive: PALETTE.abyssal, emissiveIntensity: 0.2 }),
+    };
+    this.clientWakes = new THREE.Group(); world.scene.add(this.clientWakes);
+    // open-order grips on the three levers
+    this.grips = {};
+    for (const k of ['A', 'B', 'C']) { const f = P.orderFlag(); f.visible = false; world.scene.add(f); this.grips[k] = f; }
+  }
+  gripAt(k, x, y, z, on, inked = false) {
+    const f = this.grips[k]; f.visible = on; if (!on) return;
+    const d = this.world.camera.position.distanceTo(new THREE.Vector3(x, y, z));
+    f.position.set(x, y, z); f.scale.setScalar(Math.max(1.2, d * 0.0021));
+    f.userData.pen.material.emissiveIntensity = inked ? 0.05 : 0.18;
+  }
+  // Ember's boom: 0 = across the approach, 1 = hauled aside against the western shore
+  setGate(k) {
+    const [a, b] = ANCHOR.emberGate;
+    this.gateK = k;
+    this.gate.children.forEach((bu, i) => {
+      if (!bu.userData.base) return;
+      const [x0, z0] = bu.userData.base, t = bu.userData.t;
+      const x1 = a[0] + 40 + Math.sin(t * 3) * 30, z1 = a[1] - t * 520;
+      bu.position.x = x0 + (x1 - x0) * k; bu.position.z = z0 + (z1 - z0) * k;
+    });
+    if (this.gateBoom) this.gateBoom.visible = k < 0.02;
   }
 
   // hover and selection rings laid on the water (or the apron)
@@ -51,10 +89,18 @@ export class Stage {
       const m = new THREE.Mesh(new THREE.RingGeometry(inner, 1, 64, 1), new THREE.MeshBasicMaterial({ color: PALETTE.ours, transparent: true, opacity: op, depthWrite: false, side: THREE.DoubleSide }));
       m.rotation.x = -Math.PI / 2; m.renderOrder = 6; m.visible = false; this.world.scene.add(m); return m;
     };
-    this.hoverRing = mk(0.86, 0.85);
-    this.selectRing = mk(0.78, 0.95);
+    // hover: a thin line with a ripple running out from it; held: a double line
+    this.hoverRing = mk(0.955, 0.9);
+    this.ripple = mk(0.975, 0.6);
+    this.selectRing = mk(0.93, 0.95);
+    this.selectRing.add(new THREE.Mesh(new THREE.RingGeometry(0.84, 0.865, 64, 1), this.selectRing.material));
     this.holdRing = new THREE.Mesh(new THREE.RingGeometry(1.08, 1.28, 64, 1, Math.PI / 2, 0.001), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, depthWrite: false, side: THREE.DoubleSide }));
     this.holdRing.rotation.x = -Math.PI / 2; this.holdRing.renderOrder = 7; this.holdRing.visible = false; this.world.scene.add(this.holdRing);
+  }
+  // the hall answers a touch by brightening its clerestory, not with a decal ring round the whole quay
+  hallGlow(on) {
+    if (this._hallGlow === on) return; this._hallGlow = on;
+    MAT.lampTrain.color.set(on ? '#fff1c2' : '#ffcf62'); MAT.lampServe.color.set(on ? '#f2fcff' : '#c4ecff');
   }
   ringAt(ring, x, y, z, r) {
     const d = this.world.camera.position.distanceTo(new THREE.Vector3(x, y, z));
@@ -70,12 +116,21 @@ export class Stage {
 
   // ------------------------------------------------------------ previews (the future in pencil)
   // pv: { ghostPetrel, course, ghostAbyssal, containers, exchange, staffs, fairway, turbines, panes }
+  _skin(obj, mat) { obj.traverse(o => { if (o.isMesh) o.material = mat; }); }
   setPreview(pv) {
     this.clearPreview();
     if (!pv) return;
     this.pvOn = pv;
+    const ink = !!pv.ink;
+    this._skin(this.ghostPetrel, ink ? this.inkMat.ours : MAT.ghostOurs);
+    this._skin(this.ghostAbyssal, ink ? this.inkMat.abyssal : MAT.ghostAbyssal);
+    this._skin(this.ghostClient, ink ? this.inkMat.abyssal : MAT.ghostAbyssal);
+    for (const S of Object.values(this.staffs)) { S.ghost.material = ink ? this.inkMat.ours : MAT.ghostOurs; S.ghostR.material = ink ? this.inkMat.abyssal : MAT.ghostAbyssal; }
     if (pv.ghostPetrel) { const g = this.ghostPetrel; g.visible = true; g.position.set(pv.ghostPetrel.pos[0], 0, pv.ghostPetrel.pos[1]); g.rotation.y = -pv.ghostPetrel.heading; }
     if (pv.ghostAbyssal) { const g = this.ghostAbyssal; g.visible = true; g.position.set(pv.ghostAbyssal.pos[0], 0, pv.ghostAbyssal.pos[1]); g.rotation.y = -pv.ghostAbyssal.heading; }
+    if (pv.ghostClient) { const g = this.ghostClient; g.visible = true; g.position.set(pv.ghostClient.pos[0], 0, pv.ghostClient.pos[1]); g.rotation.y = pv.ghostClient.rot; }
+    // the ridge opens in that future: the boom is redrawn in our pencil
+    if (pv.gateOpens && this.gateBoom) { const u = this.gateBoom.material.uniforms; u.uCol.value.set('#f6c21c'); u.uDash.value = 46; u.uOp.value = 1; }
     for (const ln of pv.lines || []) {
       const rb = P.ribbon(ln.pts, ln.w || 9, ln.color, ln.op ?? 0.9, { taper: false, y: 0.9 });
       if (ln.dash) { rb.material.uniforms.uDash.value = ln.dash; }
@@ -120,7 +175,8 @@ export class Stage {
         g.scale.setScalar(2.2);
       });
     }
-    if (pv.turbines) this.setTurbinesPreview(pv.turbines);
+    if (pv.turbines) this.setTurbinesPreview(pv.turbines, !!pv.ink);
+    if (pv.cluster) this._gpu(this.view.gpu, true);
   }
   setCourse(lines) {
     while (this.course.children.length) { const c = this.course.children.pop(); c.geometry.dispose(); c.material.dispose(); }
@@ -128,19 +184,33 @@ export class Stage {
   }
   clearPreview() {
     this.pvOn = null;
-    this.ghostPetrel.visible = false; this.ghostAbyssal.visible = false;
+    this.ghostPetrel.visible = false; this.ghostAbyssal.visible = false; this.ghostClient.visible = false;
+    if (this.gateBoom) { const u = this.gateBoom.material.uniforms; u.uCol.value.set('#c8372d'); u.uDash.value = 0; u.uOp.value = 0.9; }
     while (this.pv.children.length) { const c = this.pv.children.pop(); c.geometry.dispose(); c.material.dispose(); }
     this.ghostContainers.forEach(c => { c.visible = false; });
     this.fairwayGhost.forEach(g => { g.visible = false; });
     this.fairway.forEach(b => { if (b.userData.sinking) { b.position.y = 0; b.rotation.z = 0; b.scale.y = b.scale.x; b.userData.sinking = false; } });
     for (const S of Object.values(this.staffs)) { S.ghost.visible = false; S.ghostR.visible = false; S.sleeve.visible = false; S.sleeveR.visible = false; }
-    if (this.view) { this._gpu(this.view.gpu); const vw = this.view.contracts.find(c => c.id === 'vesper-wind'); this.setTurbines(vw ? vw.status : 'bidding', this._mixed()); }
+    if (this.view) { this._gpu(this.view.gpu); const vw = this.view.contracts.find(c => c.id === 'vesper-wind'); this.setTurbines(vw ? vw.status : (this.view.contracts.find(c => c.id === 'vesper-maint') ? 'won' : 'bidding'), this._mixed()); }
   }
-  setTurbinesPreview({ status, partner = 0 }) {
+  setTurbinesPreview({ status, partner = 0 }, ink = false) {
+    const who = status === 'won' ? 'ours' : status === 'lost' ? 'abyssal' : null;
     this.turbines.forEach((t, i) => {
-      const mat = status === 'won' ? (i >= this.turbines.length - partner ? MAT.ghostTidewright : MAT.ghostOurs) : status === 'lost' ? MAT.ghostAbyssal : MAT.ghost;
-      t.traverse(o => { if (o.isMesh) o.material = mat; });
+      const owner = who === 'ours' && i >= this.turbines.length - partner ? 'tidewright' : who;
+      this.paintTurbine(t, owner, ink ? 'ink' : 'ghost');
     });
+    this.turbinesSpin = false;
+  }
+  // owner: null | 'ours' | 'abyssal' | 'tidewright'; mode: 'ghost' (a future), 'ink' (committed), 'built'
+  paintTurbine(t, owner, mode) {
+    const solid = { ours: MAT.ours, abyssal: MAT.abyssal, tidewright: MAT.tidewright }[owner];
+    const ghost = { ours: MAT.ghostOurs, abyssal: MAT.ghostAbyssal, tidewright: MAT.ghostTidewright }[owner] || MAT.ghost;
+    const towerMat = mode === 'built' ? MAT.white : MAT.ghost;
+    const partMat = mode === 'ghost' ? ghost : (solid || MAT.white);
+    const U = t.userData;
+    t.traverse(o => { if (o.isMesh) { o.material = partMat; o.castShadow = mode === 'built'; } });
+    for (const m of U.tower) m.material = towerMat;
+    if (U.band) U.band.material = mode === 'built' ? (solid || MAT.white) : partMat;
   }
   _mixed() {
     const p = (this.view?.partnerships || []).find(q => q.rival === 'tidewright');
@@ -169,16 +239,16 @@ export class Stage {
     const g = new THREE.Group();
     const st = P.staff(); g.add(st);
     const bar = P.staffBar(); g.add(bar);
-    const fOurs = P.staffFloat(MAT.ours, 8); g.add(fOurs);
-    const fOurs2 = P.staffFloat(MAT.ours, 4.6); g.add(fOurs2); fOurs2.visible = false;
-    const fRival = P.staffFloat(rivalMat || MAT.abyssal, 7); g.add(fRival);
-    const ghost = P.staffFloat(MAT.ghostOurs, 8); g.add(ghost); ghost.visible = false;
-    const ghostR = P.staffFloat(MAT.ghostAbyssal, 7); g.add(ghostR); ghostR.visible = false;
+    const fOurs = P.staffFloat(MAT.ours, 11); g.add(fOurs);
+    const fOurs2 = P.staffFloat(MAT.ours, 6); g.add(fOurs2); fOurs2.visible = false;
+    const fRival = P.staffFloat(rivalMat || MAT.abyssal, 10); g.add(fRival);
+    const ghost = P.staffFloat(MAT.ghostOurs, 11); g.add(ghost); ghost.visible = false;
+    const ghostR = P.staffFloat(MAT.ghostAbyssal, 10); g.add(ghostR); ghostR.visible = false;
     const sleeve = P.staffSleeve(MAT.ghostOurs); g.add(sleeve); sleeve.visible = false;
     const sleeveR = P.staffSleeve(MAT.ghostAbyssal); g.add(sleeveR); sleeveR.visible = false;
     const pennant = new THREE.Mesh(new THREE.BufferGeometry().setFromPoints([v3(0, 0, 0), v3(26, -7, 0), v3(0, -14, 0)]), new THREE.MeshStandardMaterial({ color: PALETTE.ours, side: THREE.DoubleSide }));
     pennant.geometry.setIndex([0, 1, 2]); pennant.geometry.computeVertexNormals(); pennant.visible = false; g.add(pennant);
-    g.position.set(at[0], 0, at[1]); g.scale.setScalar(1.15); this.root.add(g);
+    g.position.set(at[0], 0, at[1]); g.scale.setScalar(1.6); this.root.add(g);
     this.staffs[id] = { g, bar, fOurs, fOurs2, fRival, ghost, ghostR, sleeve, sleeveR, pennant };
     this.pick(g, { kind: 'contract', id });
     return this.staffs[id];
@@ -195,7 +265,9 @@ export class Stage {
     const qz = HARBOUR.quayZ;
     const wall = new THREE.Mesh(new THREE.BoxGeometry(1100, 10, 10), MAT.quay); wall.position.set(-110, 1.2, qz + 4); wall.receiveShadow = true; r.add(wall);
     const apron = new THREE.Mesh(new THREE.BoxGeometry(1060, 1, 176), apronMaterial()); apron.position.set(-110, 6.05, qz + 88); apron.receiveShadow = true; r.add(apron);
-    for (let i = 0; i < 18; i++) { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.1, 1.6, 8), MAT.dark); b.position.set(-560 + i * 56, 7.2, qz + 3); r.add(b); }
+    const coping = new THREE.Mesh(new THREE.BoxGeometry(1100, 1.4, 3.2), MAT.concrete); coping.position.set(-110, 6.2, qz + 0.2); coping.receiveShadow = true; r.add(coping);
+    for (let i = 0; i < 18; i++) { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.1, 1.6, 8), MAT.dark); b.position.set(-560 + i * 56, 7.2, qz + 3); r.add(b);
+      const fd = new THREE.Mesh(new THREE.BoxGeometry(2.2, 6.5, 1.4), MAT.black); fd.position.set(-560 + i * 56 + 28, 2.4, qz - 1.6); r.add(fd); }
     // mole: rock armour + crown wall
     r.add(P.rockArmour(HARBOUR.mole, 30));
     const M = HARBOUR.mole;
@@ -209,7 +281,7 @@ export class Stage {
     this.pick(lh, { kind: 'lantern' });
     // the compute hall
     const H = HARBOUR.hall;
-    const hall = P.computeHall(8, 6); hall.position.set(H.x, 6.5, H.z); r.add(hall); this.hall = hall;
+    const hall = P.computeHall(); hall.position.set(H.x, 6.5, H.z); r.add(hall); this.hall = hall;
     this.pick(hall, { kind: 'hall' });
     // rented capacity sits on the apron beside the hall
     this.containers = [];
@@ -225,52 +297,16 @@ export class Stage {
       c.position.set(HARBOUR.containers[0] + 54 + (i % 2) * 27, 6.5 + Math.floor(i / 2) * 10.4, HARBOUR.containers[1] + 6);
       c.visible = false; this.preview.add(c); this.ghostContainers.push(c);
     }
-    // the 64-unit cluster lot (a scaffolded wing when ordered)
-    const lot = new THREE.Group();
-    const frame = new THREE.Mesh(new THREE.BoxGeometry(140, 18, 70), new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.18, depthWrite: false }));
-    frame.position.y = 9; lot.add(frame);
-    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(frame.geometry), new THREE.LineBasicMaterial({ color: PALETTE.ours, transparent: true, opacity: 0.8 }));
-    edges.position.y = 9; lot.add(edges);
-    lot.position.set(HARBOUR.clusterLot[0], 6.5, HARBOUR.clusterLot[1]); r.add(lot); this.clusterLot = lot;
-    this.pick(lot, { kind: 'cluster' });
+    // the 64-unit cluster lot: a slab with rack footings; a wing rises on it when ordered
+    // two lots west of the hall: the first cluster's wing rises on the nearer one, the next order goes on the far one
+    this.lots = [HARBOUR.clusterLot, [HARBOUR.clusterLot[0] - 172, HARBOUR.clusterLot[1] + 4]].map(([x, z]) => {
+      const lot = P.clusterLot(); lot.position.set(x, 6.5, z); r.add(lot); this.pick(lot, { kind: 'cluster' }); return lot;
+    });
+    this.clusterLot = this.lots[0];
     // gantry over the dry berth
     const gc = P.gantryCrane(); gc.position.set(HARBOUR.drydock[0], 6.5, HARBOUR.drydock[1]); r.add(gc);
     const blocks = new THREE.Mesh(new THREE.BoxGeometry(90, 3, 14), MAT.dark); blocks.position.set(HARBOUR.drydock[0], 8, HARBOUR.drydock[1]); r.add(blocks);
-    // office with the company name (canvas sign hidden in no-text mode)
-    const office = P.shed(70, 18, 34, MAT.white, MAT.ours); office.position.set(HARBOUR.office[0], 6.5, HARBOUR.office[1]); r.add(office);
-    const off2 = new THREE.Mesh(new THREE.BoxGeometry(68, 1, 2), MAT.glass); off2.position.set(HARBOUR.office[0], 18, HARBOUR.office[1] - 17.2); r.add(off2);
-    this.sign = this._sign('Lantern Deep', 96, 14);
-    this.sign.position.set(HARBOUR.office[0], 30, HARBOUR.office[1] + 18); r.add(this.sign);
-    // quay cranes and sheds
-    const qc = P.quayCrane(); qc.position.set(220, 6.5, qz + 22); qc.rotation.y = Math.PI / 2 + 0.3; r.add(qc);
-    const s1 = P.shed(60, 14, 30, MAT.offwhite, MAT.quay); s1.position.set(300, 6.5, qz + 80); r.add(s1);
-    // a small town on the slopes around the harbour, and trees
-    let k = 0;
-    const houses = [], trees = [];
-    const rnd = mulberry(77);
-    for (let i = 0; i < 3000 && houses.length < 110; i++) {
-      const x = -1500 + rnd() * 2900, z = 552 + rnd() * 700;
-      const h = this.world.heightAt(x, z);
-      if (h < 7 || h > 140) continue;
-      if (x > -700 && x < 600 && z < 790) continue;
-      if (z > 800 && Math.abs(x + 120) < 0.9 * (1400 - z)) continue; // keep the view from the hill clear
-      // villages cluster near the harbour ends
-      const v = Math.exp(-((x + 860) ** 2 + (z - 700) ** 2) / 90000) + Math.exp(-((x - 760) ** 2 + (z - 680) ** 2) / 70000) + Math.exp(-((x + 60) ** 2 + (z - 860) ** 2) / 40000);
-      if (rnd() > v * 1.4) continue;
-      houses.push([x, z, h]);
-    }
-    for (const [x, z, h] of houses) { const hs = P.house(k++); hs.position.set(x, h - 1.0, z); hs.rotation.y = (k * 1.37) % 1.2 - 0.6; r.add(hs); }
-    for (let i = 0; i < 6000 && trees.length < 900; i++) {
-      const x = -2600 + rnd() * 4400, z = 520 + rnd() * 900;
-      const h = this.world.heightAt(x, z);
-      if (h < 9 || h > 260) continue;
-      if (x > -720 && x < 620 && z < 800) continue;
-      if (z > 900 && Math.abs(x + 120) < 0.8 * (1400 - z)) continue;
-      const t = fbm(x * 0.004 + 3, z * 0.004, 3);
-      if (rnd() > smooth(0.42, 0.6, t)) continue;
-      trees.push([x, z, h]);
-    }
-    r.add(P.trees(trees, 91));
+    // no village and no trees on the headland: grass and coastal rock (the land shader) frame the harbour
     // our pilot station boat (port pilotage contract)
     const pb = P.pilotBoat(); pb.position.set(ANCHOR.pilot[0], 0, ANCHOR.pilot[1]); pb.rotation.y = 0.6; pb.scale.setScalar(SHIP); r.add(pb); this.pilotBoat = pb;
   }
@@ -286,9 +322,7 @@ export class Stage {
     m.userData.canvas = c; m.userData.text = text;
     return m;
   }
-  setNoText(on) {
-    if (this.sign) this.sign.visible = !on;
-  }
+  setNoText(on) { this.noText = on; }
 
   // ------------------------------------------------------------ rival homes
   _ports() {
@@ -314,12 +348,13 @@ export class Stage {
     const [a, b] = ANCHOR.emberGate;
     this.gate = new THREE.Group();
     for (let i = 0; i <= 24; i++) {
-      const t = i / 24; const bu = P.buoy('gate'); bu.scale.setScalar(2.6);
+      const t = i / 24; const bu = P.buoy('gate'); bu.scale.setScalar(3.4);
       bu.position.set(a[0] + (b[0] - a[0]) * t, 0, a[1] + (b[1] - a[1]) * t + Math.sin(t * 9) * 30);
+      bu.userData.base = [bu.position.x, bu.position.z]; bu.userData.t = t;
       this.gate.add(bu);
     }
     const boom = P.ribbon([...Array(25).keys()].map(i => { const t = i / 24; return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t + Math.sin(t * 9) * 30]; }), 5, '#c8372d', 0.9, { taper: false, y: 0.8 });
-    this.gate.add(boom);
+    this.gate.add(boom); this.gateBoom = boom;
     r.add(this.gate);
     this.pick(this.gate, { kind: 'ember' });
   }
@@ -386,18 +421,18 @@ export class Stage {
       const g = new THREE.Group();
       const st = P.staff(); g.add(st);
       const bar = P.staffBar(); g.add(bar);
-      const fOurs = P.staffFloat(MAT.ours, 8); g.add(fOurs);
-      const fOurs2 = P.staffFloat(MAT.ours, 4.6); g.add(fOurs2);
-      const fRival = P.staffFloat(id === 'corran-cable' ? MAT.meridian : MAT.abyssal, 7); g.add(fRival);
-      const ghost = P.staffFloat(MAT.ghostOurs, 8); g.add(ghost); ghost.visible = false;
-      const ghostR = P.staffFloat(MAT.ghostAbyssal, 7); g.add(ghostR); ghostR.visible = false;
+      const fOurs = P.staffFloat(MAT.ours, 11); g.add(fOurs);
+      const fOurs2 = P.staffFloat(MAT.ours, 6); g.add(fOurs2);
+      const fRival = P.staffFloat(id === 'corran-cable' ? MAT.meridian : MAT.abyssal, 10); g.add(fRival);
+      const ghost = P.staffFloat(MAT.ghostOurs, 11); g.add(ghost); ghost.visible = false;
+      const ghostR = P.staffFloat(MAT.ghostAbyssal, 10); g.add(ghostR); ghostR.visible = false;
       const sleeve = P.staffSleeve(MAT.ghostOurs); g.add(sleeve); sleeve.visible = false;
       const sleeveR = P.staffSleeve(MAT.ghostAbyssal); g.add(sleeveR); sleeveR.visible = false;
       const pennant = new THREE.Mesh(new THREE.BufferGeometry().setFromPoints([v3(0, 0, 0), v3(26, -7, 0), v3(0, -14, 0)]), new THREE.MeshStandardMaterial({ color: PALETTE.ours, side: THREE.DoubleSide }));
       pennant.geometry.setIndex([0, 1, 2]); pennant.geometry.computeVertexNormals(); pennant.visible = false; g.add(pennant);
       const [x, z] = ANCHOR[{ 'vesper-wind': 'vesperStaff', 'halde-shipping': 'haldeStaff', 'corran-cable': 'corranStaff' }[id]];
       g.position.set(x, 0, z);
-      g.scale.setScalar(1.15);
+      g.scale.setScalar(1.6);
       this.root.add(g);
       this.staffs[id] = { g, bar, fOurs, fOurs2, fRival, ghost, ghostR, sleeve, sleeveR, pennant };
       this.pick(g, { kind: 'contract', id });
@@ -414,6 +449,20 @@ export class Stage {
   }
   fairwayPos(i) { return [ANCHOR.fairway0[0] + ANCHOR.fairwayStep[0] * i, ANCHOR.fairway0[1] + ANCHOR.fairwayStep[1] * i]; }
 
+  // where a client's hull sits: on its approach line one buoy per month out, docked at the staff once won,
+  // and sailing for the rival's port once lost
+  shipPose(v, c) {
+    const st = v.staffs[c.id]; if (!st) return null;
+    if (c.status === 'lost' || c.status === 'lapsed') {
+      const port = st.rival?.id === 'meridian' ? ANCHOR.meridianBase : ANCHOR.abyssalPort;
+      const k = 0.4, x = st.at[0] + (port[0] - st.at[0]) * k, z = st.at[1] + (port[1] - st.at[1]) * k;
+      return { x, z, rot: -Math.atan2(port[1] - st.at[1], port[0] - st.at[0]), lost: true, from: st.at };
+    }
+    const ap = ANCHOR.approach[c.id] || st.approach || { dir: [0.3, -1], step: 260 };
+    const left = Math.max(0, c.turnsLeft ?? 0);
+    const d = c.status === 'won' ? 0.55 : left + 0.75;
+    return { x: st.at[0] + ap.dir[0] * ap.step * d + (c.status === 'won' ? 60 : 0), z: st.at[1] + ap.dir[1] * ap.step * d, rot: -Math.atan2(-ap.dir[1], -ap.dir[0]) };
+  }
   staffY(st, a) { return Math.max(0, Math.min(1, (a - st.lo) / (st.hi - st.lo))) * P.STAFF.H; }
 
   // ------------------------------------------------------------ update from a view
@@ -465,6 +514,7 @@ export class Stage {
     for (const S of Object.values(this.staffs)) S.g.visible = false;
     for (const sh of Object.values(this.clientShips)) sh.visible = false;
     for (const arr of Object.values(this.deadlineBuoys)) arr.forEach(b => { b.visible = false; });
+    while (this.clientWakes.children.length) { const c = this.clientWakes.children.pop(); c.geometry.dispose(); c.material.dispose(); }
     for (const c of v.contracts) {
       const st = v.staffs[c.id];
       if (!st) continue;
@@ -485,14 +535,15 @@ export class Stage {
         b.position.set(st.at[0] + ap.dir[0] * ap.step * (i + 1), 0, st.at[1] + ap.dir[1] * ap.step * (i + 1));
         b.userData.turn = v.turn + i + 1;
       });
-      const d = done ? 0.55 : left + 0.75;
-      if (buoys.length) {
-        ship.position.set(st.at[0] + ap.dir[0] * ap.step * d + (done ? 60 : 0), 0, st.at[1] + ap.dir[1] * ap.step * d);
-        ship.rotation.y = -Math.atan2(-ap.dir[1], -ap.dir[0]);
+      const pose = this.shipPose(v, c);
+      if (buoys.length && pose) { ship.position.set(pose.x, 0, pose.z); ship.rotation.y = pose.rot; }
+      if (pose && pose.lost) {
+        const pts = []; for (let i = 0; i <= 20; i++) { const t = i / 20; pts.push([pose.from[0] + (pose.x - pose.from[0]) * t, pose.from[1] + (pose.z - pose.from[1]) * t]); }
+        this.clientWakes.add(P.ribbon(pts, 9, '#ffffff', 0.55), P.ribbon(pts, 3, '#7a3c92', 0.85));
       }
       ship.userData.view = c;
       const S = this.staffs[c.id];
-      S.g.visible = !st.hidden; ship.visible = !(c.status === 'lost' || c.status === 'lapsed');
+      S.g.visible = !st.hidden; ship.visible = true;
       S.bar.position.y = this.staffY(st, st.bar);
       S.fOurs.position.set(0, this.staffY(st, st.ours[0].v), 0);
       S.fOurs2.visible = st.ours.length > 1;
@@ -520,8 +571,9 @@ export class Stage {
       b.scale.setScalar(2.2 * (part >= 1 ? 1 : 0.6 + 0.4 * part));
       b.userData.index = i;
     });
-    // progression: the Ember gate stands while the ridge is locked
-    this.gate.visible = !v.regions.ember.unlocked;
+    // progression: the Ember boom stands across the approach while the ridge is locked; it is hauled aside when it opens
+    this.gate.visible = true;
+    if (this.gateHold == null) this.setGate(v.regions.ember.unlocked ? 1 : 0);
   }
 
   // the month in motion: hulls and floats slide from one view to the next
@@ -558,37 +610,67 @@ export class Stage {
       if (sa.ours[1] && sb.ours[1]) S.fOurs2.position.y = this.staffY(sb, sa.ours[1].v + (sb.ours[1].v - sa.ours[1].v) * t);
       if (sa.rival && sb.rival) S.fRival.position.y = this.staffY(sb, sa.rival.v + (sb.rival.v - sa.rival.v) * t);
     }
+    // client hulls sail their part of the month: one buoy closer, into the dock, or away to a rival
+    for (const cb of b.contracts) {
+      const ca = a.contracts.find(x => x.id === cb.id); const ship = this.clientShips[cb.id];
+      if (!ca || !ship || !a.staffs[cb.id] || !b.staffs[cb.id] || !this.deadlineBuoys[cb.id]?.length) continue;
+      const pa = this.shipPose(a, ca), pb = this.shipPose(b, cb); if (!pa || !pb) continue;
+      ship.visible = true;
+      ship.position.x = pa.x + (pb.x - pa.x) * t; ship.position.z = pa.z + (pb.z - pa.z) * t;
+      ship.rotation.y = t > 0.5 ? pb.rot : pa.rot;
+    }
+    // the fairway: buoys rise one by one as months of runway are added, and sink as they are spent
     const rw = a.company.runway + (b.company.runway - a.company.runway) * t;
-    this.fairway.forEach((bu, i) => { bu.visible = i < Math.floor(rw + 0.001) || (i < rw && rw - i > 0.25); });
-  }
-
-  setTurbines(status, mixed = null) {
-    this.turbines.forEach((t, i) => {
-      let mat = MAT.ghost;
-      if (status === 'won') mat = (mixed && i >= this.turbines.length - mixed.partner) ? MAT.tidewright : MAT.white;
-      else if (status === 'lost') mat = MAT.abyssal;
-      t.traverse(o => { if (o.isMesh) { o.material = mat; o.castShadow = status !== 'bidding'; } });
-      // our yellow band on nacelles when won
+    this.fairway.forEach((bu, i) => {
+      const part = Math.max(0, Math.min(1, rw - i));
+      bu.visible = part > 0.02;
+      bu.position.y = -10 * (1 - Math.min(1, part * 1.25));
     });
   }
 
-  _gpu(g) {
+  setTurbines(status, mixed = null) {
+    const built = status === 'won' || status === 'lost';
+    this.turbines.forEach((t, i) => {
+      const owner = status === 'won' ? ((mixed && i >= this.turbines.length - mixed.partner) ? 'tidewright' : 'ours') : status === 'lost' ? 'abyssal' : null;
+      this.paintTurbine(t, owner, built ? 'built' : 'ghost');
+    });
+    this.turbinesSpin = built;
+  }
+
+  _gpu(g, preview = false) {
     const panes = this.hall.userData.panes;
     const nOwned = Math.min(g.owned, panes.length);
     // allocation fills units in order: training, then serving, then idle
     const unitMat = (u) => u < g.training ? MAT.lampTrain : (u < g.training + g.inference ? MAT.lampServe : MAT.lampIdle);
-    panes.forEach((p, i) => { p.material = i < nOwned ? unitMat(i) : MAT.lampIdle; p.visible = i < nOwned; });
+    panes.forEach((p, i) => { p.material = i < nOwned ? unitMat(i) : MAT.lampIdle; p.visible = true; });
     // leased units: one container per 8 units
     const rented = g.leased + g.blockUnits;
     const nC = Math.ceil(rented / 8);
     this.containers.forEach((c, i) => {
       c.visible = i < nC;
-      const u0 = nOwned + i * 8 + 4; // the container's middle unit decides its strip
+      const u0 = g.owned + i * 8 + 4; // the container's middle unit decides its strip
       c.userData.strip.material = unitMat(u0);
       c.userData.block = i >= Math.ceil(g.leased / 8);
     });
-    this.clusterLot.visible = true;
-    this.clusterLot.children[0].material.opacity = g.cluster ? 0.55 : 0.16;
+    // owned units beyond the hall's own panes stand in built wings on the lots, one wing per cluster
+    const nHall = panes.length;
+    const built = Math.max(0, Math.floor((g.owned - nHall) / g.clusterUnits));
+    const afford = this.view ? this.view.company.cash >= g.clusterPrice : true;
+    this.lots.forEach((lot, i) => {
+      const L = lot.userData;
+      const isBuilt = i < built, isOrdered = !!g.cluster && i === built, isNext = i === built + (g.cluster ? 1 : 0);
+      L.wing.visible = isBuilt || isOrdered;
+      L.roof.visible = isBuilt || (isOrdered && g.cluster.installLeft <= 1);
+      // the next lot: staked out in our yellow while we can pay for it, roped off in red and white when we cannot
+      L.closed.visible = isNext && !afford;
+      L.stakes.forEach(st => { st.visible = isNext || isOrdered; st.material = isNext && !afford ? MAT.red : MAT.ours; });
+      const wp = L.roof.userData.panes || [];
+      wp.forEach((p, k) => { p.material = isBuilt ? unitMat(nHall + i * g.clusterUnits + Math.floor(k * g.clusterUnits / wp.length)) : MAT.lampIdle; });
+    });
+    this.nextLot = this.lots[Math.min(this.lots.length - 1, built + (g.cluster ? 1 : 0))];
+    this.clusterLot = g.cluster ? this.lots[Math.min(this.lots.length - 1, built)] : this.nextLot;
+    this.ghostWing.visible = preview && !g.cluster;
+    this.ghostWing.position.copy(this.nextLot.position);
   }
 
   _wakes(v) {
@@ -604,7 +686,15 @@ export class Stage {
   }
 
   tick(time) {
-    for (const t of this.turbines) if (t.userData.rotor) t.userData.rotor.rotation.x = time * 0.6;
+    this.ripple.visible = this.hoverRing.visible;
+    if (this.ripple.visible) {
+      const ph = (time * 0.7) % 1;
+      this.ripple.position.copy(this.hoverRing.position); this.ripple.position.y -= 0.1;
+      this.ripple.scale.copy(this.hoverRing.scale).multiplyScalar(1 + 0.45 * ph);
+      this.ripple.material.opacity = 0.65 * (1 - ph);
+    }
+    for (const t of this.turbines) if (t.userData.rotor) t.userData.rotor.rotation.x = this.turbinesSpin ? time * 0.9 : 0.3;
+    for (const f of Object.values(this.grips)) if (f.visible) f.userData.pen.rotation.y = Math.sin(time * 2.1) * 0.25;
     for (const p of this.plumes) p.children.forEach((s, i) => { s.position.y = 40 + (i / 8) * 320 + Math.sin(time * 0.3 + i) * 6; });
     if (this.skuaGlow.visible) this.skuaGlow.material.opacity = 0.55 + 0.25 * Math.sin(time * 2.2);
   }

@@ -74,3 +74,14 @@ body { font-family: 'Alegreya Sans', sans-serif; color: #fff; -webkit-font-smoot
 }
 #ask .s em { font-style: italic; font-weight: 500; }
 .lbl.held b { color: #ffe58a; }
+.lbl.danger b { color: #ffb4a6; }
+/* with the words off, the one line that must stay on every screen */
+#simtag { display: none; position: fixed; left: 26px; bottom: 18px; font-style: italic; font-weight: 600; font-size: 16px; color: #142231; text-shadow: 0 0 3px #fff, 0 0 7px rgba(255,255,255,0.9), 0 0 12px rgba(255,255,255,0.7); pointer-events: none; }
+.notext #simtag { display: block; }
+/* commit progress, drawn on the held object (not in the Space ring) */
+#holdmark { display: none; position: fixed; width: 84px; height: 84px; margin: -42px 0 0 -42px; border-radius: 50%; pointer-events: none;
+  background: conic-gradient(#f6c21c var(--p, 0deg), rgba(255,255,255,0.30) 0);
+  -webkit-mask: radial-gradient(circle, transparent 33px, #000 34px, #000 41px, transparent 42px);
+          mask: radial-gradient(circle, transparent 33px, #000 34px, #000 41px, transparent 42px);
+  filter: drop-shadow(0 0 2px rgba(0,0,0,0.55)); }
+#ask .s b.danger { color: #ffb4a6; font-weight: 700; }

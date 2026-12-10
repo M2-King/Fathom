@@ -9,7 +9,7 @@ export const PAL = {
   rough: 0xe9e5dc,    // roughed-out estimate: chalk white
   finish: 0xf3f2ee,   // finished, measured: cool satin white
   sand: 0xe2d6bd, gravel: 0xb4b2ab, rock: 0x91949a, mud: 0xb3a797,
-  land: 0x7a756d,     // honed basalt: land is not our product
+  land: 0xa69d8e,     // honed limestone in stacked layers: land is not our product
   graphite: 0x55575c,
   cobalt: 0x2f5cff, green: 0x10a86a, white: 0xfff7ea, black: 0x16171a,
 };
@@ -38,7 +38,8 @@ export function createRelief(statics) {
   const tNrmA = dataTex(new Uint8Array(GW * GH * 4)), tNrmB = dataTex(new Uint8Array(GW * GH * 4));
   const tStA = dataTex(new Uint8Array(GW * GH * 4)), tStB = dataTex(new Uint8Array(GW * GH * 4));
   const tProj = dataTex(blank.slice());
-  const tFlow = dataTex(new Uint8Array(GW * GH * 4));
+  const flowCanvas = document.createElement('canvas'); flowCanvas.width = 2048; flowCanvas.height = 1280;
+  const tFlow = new THREE.CanvasTexture(flowCanvas); tFlow.colorSpace = THREE.NoColorSpace; tFlow.generateMipmaps = true; tFlow.minFilter = THREE.LinearMipmapLinearFilter; tFlow.anisotropy = 4;
   const textCanvas = document.createElement('canvas'); textCanvas.width = 2048; textCanvas.height = 1280;
   const tText = new THREE.CanvasTexture(textCanvas); tText.colorSpace = THREE.NoColorSpace; tText.generateMipmaps = true; tText.minFilter = THREE.LinearMipmapLinearFilter;
 
@@ -51,6 +52,11 @@ export function createRelief(statics) {
     uFlow: { value: new THREE.Vector4(0.8, 0, 0, 0) },     // x Tidewatch strength, y Halde dimming, z Halde green, w time
     uText: { value: 1 }, uLightDir: { value: new THREE.Vector2(0.002, 0) },
     uPrior: { value: 1 },
+    uAbs: { value: new THREE.Vector3(16.0, 9.2, 7.2) },          // cast resin: absorption per metre of depth (r, g, b)
+    uScat: { value: new THREE.Color(0x285868) },                  // what deep resin glows with
+    uResin: { value: new THREE.Color(0xe4f1f0) },                 // the resin's own faint tint at zero depth
+    uLocked: { value: 1 },                                        // Ember Ridge still locked (frosted resin)
+    uFresh: { value: 0 },                                         // fresh-cut white behind the gantry
     cRaw: { value: new THREE.Color(PAL.raw) }, cRough: { value: new THREE.Color(PAL.rough) }, cFinish: { value: new THREE.Color(PAL.finish) },
     cSand: { value: new THREE.Color(PAL.sand) }, cGravel: { value: new THREE.Color(PAL.gravel) }, cRock: { value: new THREE.Color(PAL.rock) }, cMud: { value: new THREE.Color(PAL.mud) },
     cLand: { value: new THREE.Color(PAL.land) }, cGraphite: { value: new THREE.Color(PAL.graphite) },
@@ -67,7 +73,8 @@ export function createRelief(statics) {
       .replace('#include <common>', `#include <common>
 varying vec3 vTab;
 uniform sampler2D tNrmA, tNrmB, tStA, tStB, tCls, tInfo, tPrior, tProj, tFlow, tText;
-uniform float uSweep, uToolSp, uHatchSp, uText, uPrior;
+uniform float uSweep, uToolSp, uHatchSp, uText, uPrior, uLocked, uFresh;
+uniform vec3 uAbs, uScat, uResin;
 uniform vec2 uTable, uLightDir;
 uniform vec4 uProj, uFlow;
 uniform vec3 cRaw, cRough, cFinish, cSand, cGravel, cRock, cMud, cLand, cGraphite, cCobalt, cGreen, cWhite;
@@ -75,7 +82,7 @@ float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx
 float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f*f*(3.-2.*f);
   return mix(mix(hash12(i), hash12(i+vec2(1,0)), u.x), mix(hash12(i+vec2(0,1)), hash12(i+vec2(1,1)), u.x), u.y); }
 float aaLine(float x, float w){ float fw = max(fwidth(x), 1e-5); float d = abs(fract(x + 0.5) - 0.5); return 1.0 - smoothstep(w*fw, (w+1.0)*fw, d); }
-vec3 gNrmW; float gAO; vec4 gSt; vec4 gInfo; vec2 gUV; vec3 gGlow;
+vec3 gNrmW; float gAO; vec4 gSt; vec4 gInfo; vec2 gUV; vec3 gGlow; vec3 gGlowSea;
 `)
       .replace('#include <color_fragment>', `#include <color_fragment>
 gUV = vec2(vTab.x / uTable.x + 0.5, 0.5 - vTab.z / uTable.y);
@@ -110,14 +117,25 @@ float lvl = dep < 200.0 ? dep / 50.0 : (dep < 1000.0 ? 4.0 + (dep - 200.0) / 200
 float scribe = aaLine(lvl, 0.35) * (dep > 8.0 ? 1.0 : 0.0) * uPrior;
 rawC = mix(rawC, cGraphite, scribe * 0.42);
 vec3 col = rawC * raw + cRough * modl + finish * meas;
-col *= mix(1.0, 0.72, pow(clamp(-vTab.y / 0.32, 0.0, 1.0), 0.85));   // depth gathers shade
-col = mix(col, cLand * (0.92 + 0.12 * vnoise(vTab.xz * 140.0)), land);
-// engraved names
+// fresh-cut stone right behind the gantry: bright, then it settles
+{ float fresh = max(0.0, texture2D(tStB, gUV).r - texture2D(tStA, gUV).r);   // only what this month measured
+  col = mix(col, vec3(1.0), uFresh * smoothstep(0.02, 0.2, fresh) * step(vTab.x, uSweep) * smoothstep(uSweep - 0.6, uSweep, vTab.x) * 0.85); }
+col = mix(col, cLand * (0.94 + 0.1 * vnoise(vTab.xz * 140.0)), land);
+// ---- the sea: a sheet of cast resin poured to sea level over the plaster ----
+float wd = max(0.0, -vTab.y) * (1.0 - land);
+float inSea = smoothstep(0.0, 0.0012, wd);
+vec3 Tr = exp(-wd * uAbs);
+col = col * mix(vec3(1.0), uResin * Tr, inSea) + uScat * (1.0 - Tr) * inSea * 0.9;
+gGlowSea = uScat * (1.0 - Tr) * inSea * 0.16;
+// Ember Ridge under a frosted pour while it is locked
+float emb = step(4.5, gInfo.r * 255.0 / 36.0) * step(gInfo.r * 255.0 / 36.0, 5.5) * uLocked;
+col = mix(col, vec3(0.78, 0.84, 0.86), emb * 0.4 * inSea);
+// names etched into the resin: dark fill over shallow water, pale fill over deep
 if (uText > 0.5) {
-  float e = texture2D(tText, gUV).r;
-  float e2 = texture2D(tText, gUV + uLightDir).r;
-  col *= 1.0 - 0.30 * e * (1.0 - land) + 0.35 * e * land;
-  col *= 1.0 - 0.22 * max(0.0, e2 - e) * (1.0 - land);
+  vec4 et = texture2D(tText, gUV);
+  col = mix(col, vec3(0.9, 0.95, 0.96), et.b * 0.55);
+  col = mix(col, vec3(0.03, 0.085, 0.115), et.r);
+  col = mix(col, vec3(0.93, 0.97, 0.98), et.g * 0.9);
 }
 // ---- what the projectors throw: coloured light strong enough to read in daylight ----
 {
@@ -130,15 +148,15 @@ if (uText > 0.5) {
   float a3 = pj.g * uProj.z;                                     // C: Tidewright's cores
   float a4 = pj.a * uProj.w;                                     // the client's footprint
   vec4 fl = texture2D(tFlow, gUV);
-  float dash = smoothstep(0.5, 0.9, fract(fl.g * 6.0 - tm * 0.35));
-  float flow = fl.r * (0.3 + 0.7 * dash) * uFlow.x * (1.0 - uFlow.y * fl.b);
-  vec3 fc = mix(cobD, grnD, uFlow.z * fl.b);
+  float dash = 0.75 + 0.25 * sin((fl.g - tm * 0.08) * 6.2832 * 3.0);
+  float flow = fl.r * dash * uFlow.x * (1.0 - uFlow.y * fl.b);
+  vec3 fc = mix(vec3(0.97, 0.99, 1.0), grnD, uFlow.z * fl.b);   // Tidewatch: fine pale current lines on the resin
   col = mix(col, cobD, clamp(a1 * 0.75, 0.0, 1.0));
   col = mix(col, cobD, clamp(a2 * 0.6, 0.0, 1.0));
   col = mix(col, grnD, clamp(a3 * 0.7, 0.0, 1.0));
   col = mix(col, vec3(1.0), clamp(a4 * 0.5, 0.0, 1.0));
-  col = mix(col, fc, clamp(flow * 0.95, 0.0, 1.0));
-  gGlow = cCobalt * (a1 * 0.6 + a2 * 0.4 + flow * 0.45) + cGreen * a3 * 0.5 + cWhite * a4 * 0.35;
+  col = mix(col, fc, clamp(flow * 0.62, 0.0, 1.0));
+  gGlow = cCobalt * (a1 * 0.6 + a2 * 0.4) + vec3(0.9, 0.95, 1.0) * flow * 0.12 * (1.0 - uFlow.z * fl.b) + cGreen * (a3 * 0.5 + flow * uFlow.z * fl.b * 0.3) + cWhite * a4 * 0.35;
 }
 diffuseColor.rgb = col;
 `)
@@ -168,7 +186,7 @@ roughnessFactor = mix(roughnessFactor, 0.55, land);
 }
 `)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-totalEmissiveRadiance += gGlow;
+totalEmissiveRadiance += gGlow + gGlowSea;
 `)
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
 {
@@ -221,8 +239,34 @@ totalEmissiveRadiance += gGlow;
     skirtGeo.attributes.position.needsUpdate = true; skirtGeo.attributes.uv.needsUpdate = true; skirtGeo.computeVertexNormals(); skirtGeo.computeBoundingSphere();
   }
 
+  // the resin's cut face: where the block is sawn, the poured sea shows in section above the plaster
+  const wsGeo = new THREE.BufferGeometry();
+  const wsPos = new Float32Array(border.length * 2 * 3), wsCol = new Float32Array(border.length * 2 * 3);
+  wsGeo.setAttribute('position', new THREE.BufferAttribute(wsPos, 3)); wsGeo.setAttribute('color', new THREE.BufferAttribute(wsCol, 3));
+  wsGeo.setIndex(idx);
+  // the pour was cast in layers, one per 500 m of depth: faint lines in the section
+  const pourTex = (() => { const c = document.createElement('canvas'); c.width = 4; c.height = 1024; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 4, 1024);
+    for (let d = 500; d < 6500; d += 500) { const hh = 0.00134 * Math.pow(d, 0.62); const y = Math.round(hh / 0.36 * 1024); g.fillStyle = 'rgba(255,255,255,1)'; g.fillRect(0, y - 2, 4, 1); g.fillStyle = 'rgba(150,160,165,1)'; g.fillRect(0, y - 1, 4, 1); }
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.wrapS = THREE.RepeatWrapping; return t; })();
+  const wsUv = new Float32Array(border.length * 2 * 2); wsGeo.setAttribute('uv', new THREE.BufferAttribute(wsUv, 2));
+  const waterSkirt = new THREE.Mesh(wsGeo, new THREE.MeshPhysicalMaterial({ map: pourTex, vertexColors: true, roughness: 0.16, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.06, side: THREE.DoubleSide, emissive: 0x0b2b36, emissiveIntensity: 0.55 }));
+  waterSkirt.receiveShadow = true; waterSkirt.name = 'resin-faces';
+  const cTop = new THREE.Color(0x9cc2c4), cMid = new THREE.Color(0x4a7f8d), cDeep = new THREE.Color(0x24495a);
+  const tmpC = new THREE.Color();
+  function updateWaterSkirt(H) {
+    border.forEach(([x, z], q) => {
+      const h = sampleH(H, x, z); const sea = h < 0;
+      wsPos.set([x, sea ? 0.0004 : h, z], q * 6); wsPos.set([x, h, z], q * 6 + 3);
+      wsUv[q * 4] = 0; wsUv[q * 4 + 1] = 0; wsUv[q * 4 + 2] = 0; wsUv[q * 4 + 3] = Math.max(0, -h) / 0.36;
+      const d = Math.min(1, Math.max(0, -h / 0.26));
+      tmpC.copy(cTop).lerp(cMid, Math.min(1, d * 2.2)); wsCol.set([tmpC.r, tmpC.g, tmpC.b], q * 6);
+      tmpC.copy(cMid).lerp(cDeep, Math.min(1, d * 1.6)); wsCol.set([tmpC.r, tmpC.g, tmpC.b], q * 6 + 3);
+    });
+    wsGeo.attributes.position.needsUpdate = true; wsGeo.attributes.color.needsUpdate = true; wsGeo.attributes.uv.needsUpdate = true; wsGeo.computeVertexNormals(); wsGeo.computeBoundingSphere();
+  }
+
   const R = {
-    mesh, skirt, U, tProj, tFlow, textCanvas, tText,
+    mesh, skirt, waterSkirt, U, tProj, tFlow, flowCanvas, textCanvas, tText,
     surfA: null, surfB: null,
     setSurface(surf, immediate = true) {
       // surf: {H, nrm, st}
@@ -234,7 +278,7 @@ totalEmissiveRadiance += gGlow;
         tStB.image.data.set(surf.st); tStB.needsUpdate = true;
         for (let i = 0; i < pos.count; i++) { const h = sampleH(surf.H, baseXZ[i * 2], baseXZ[i * 2 + 1]); hOld[i] = h; hNew[i] = h; pos.setY(i, h); }
         pos.needsUpdate = true; geo.computeVertexNormals(); geo.computeBoundingSphere(); geo.computeBoundingBox();
-        U.uSweep.value = 99; updateSkirt(surf.H);
+        U.uSweep.value = 99; updateSkirt(surf.H); updateWaterSkirt(surf.H);
       } else {
         // stage a re-cut: old stays in A, new goes to B, the sweep reveals it
         R.surfA = R.surfB; R.surfB = surf;

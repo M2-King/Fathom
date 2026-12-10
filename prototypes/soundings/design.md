@@ -24,34 +24,95 @@ game shows up as something hanging, falling or resting in one cut through the ba
   process, Matheron's rule). The band breathes: two independent posterior draws are mixed
   by cos/sin over time, which keeps every frame a valid sample. When the month passes,
   new soundings fall and the band collapses onto them.
-- **Time is the sky.** The moon arc is a lens: the present stands at a fixed point, the next
-  eight moons are spread wide, past and far future compress. Deadlines hang from their moons
-  as plumb lines. A white datum — the client's mark — runs from now to the last open date.
-  Every projection is a thread that must reach below the mark by its moon: deeper is better,
-  in the sky as in the sea.
+- **Time is the sky.** The moon arc is a lens. The present stands at a fixed point. The
+  next eight moons are spread wide, and past and far future are compressed. The sky holds
+  three things only:
+  - the moon arc;
+  - the runway rope, laid along the arc to the moon the cash runs dry;
+  - a pendant hung from each dated moon: a small plumb for an open matter, an X for one we
+    would lose.
+
+  No chart lives in the sky.
+- **The race is in the water.** Each open matter is a plumb device standing in the water
+  over the place it is about:
+  - a mast at Vesper Banks for the wind-farm bid;
+  - a buoy at Halde Strait for the shipping renewal;
+  - a buoy over Corran Trench for the cable.
+
+  The client's mark is a white bar on the device. Each contender's bob hangs on its own
+  line from the device, at 8 px per accuracy point: Bedrock is our orange teardrop, Tidewatch is
+  hollow, Abyssal a graphite diamond, Meridian a slate square. A bob that passes below the
+  mark clears it, so deeper is better, as with a sounding. A ring marks who leads on the
+  day. The positions are the sim's figures at the deadline, read from `game.preview`. A
+  pencilled order re-hangs the bobs at the figures its preview gives. The no-text frame
+  therefore still shows who clears the mark at 17: the bob below the bar, with the ring. Devices clamp above the seabed, and no terrain crosses them.
+- **The company is the Hall, and it grows.** Lantern Hall is cut into the stone under home.
+  - Level 1 is the compute gallery, one bay per 16 units.
+  - Level 2 is the core store, with shelves of cores from every grab we have taken.
+  - Each further tier digs one more gallery, reached by a lift shaft from the lantern. The
+    next gallery is pegged out in chalk; a tier reached opens it with work lamps.
+
+  As the company grows the bays pack tighter rather than spreading under the Banks.
+  - At moon 14 the Hall has its compute gallery and the core store, with the tier-3 gallery
+    pegged out.
+  - In the moon-26 state, eight bays fill the gallery, the tier-3 gallery is dug and lit,
+    and four of our hulls are at sea.
+
+  Inert stone stays under a quarter of the overview: about 23% at moon 14.
+- **A won contract changes the world at scale.** Client infrastructure stands as ghosts
+  until won. On bid day the time-lapse:
+  1. lowers the bobs onto the sim's final figures;
+  2. rings the winner and pins the note;
+  3. fades the device;
+  4. raises the farm: four turbines on the cut, two more rows behind it, and a crew boat
+     working them;
+  5. extends the rope by the payout.
+
+  Losing leaves the farm graphite, in Abyssal's colour.
+- **Locked water has its own material.** Ember Ridge, locked until a tier the sim names, is
+  covered by a warm, matte, hatched veil. It is distinct from unknown water, which
+  shimmers: the veil hides both the shimmer and the seabed's guess. When the tier is reached
+  the veil lifts, and the ridge and its vent plume are surveyable like any other water.
 
 ## Interaction model
 
-There is no panel. Orders are given on the object that will carry them; a pencilled order
-draws its consequences into the world and the sky (from `game.preview`), and inking it
-commits it. Holding the moon passes the month.
+There is no panel. Every order is given on the object that will carry it.
 
-| System | Where it lives | How it is reached and acted on |
+- **Pencil.** A first act pencils the order. Its consequences are drawn into the world from
+  `game.preview`, in graphite with dashed lines: a ghost hull, grabs and sediment, the
+  devices re-hung, the rope re-laid.
+- **Ink.** A second act on the same object inks it in solid orange. Ink stays until it is
+  withdrawn; withdrawing replays the remaining orders, so the others survive.
+- **Month end.** Holding the moon inks whatever is still pencilled, then passes the month
+  as a time-lapse. A click or Space skips the lapse. Pencils clear at month end.
+- **Hover.** Hover is transient: a preset caption previews while the pointer is on it, then
+  restores your own pencil.
+- **Captions.** Every hover caption is computed from the sim.
+
+| System | Where it lives | Acts on it (its door) |
 | --- | --- | --- |
-| Fleet | hulls at the surface of the section; top-down hulls and routes in the plan | drag Petrel's bow to the Banks; hover a hull for state; Kittiwake in refit refuses; plan fleet lens (`f`) |
-| Survey data (six domains) | bathymetry: plumb lines with dot feet; seabed: sediment band with crisp patterns where grabbed; currents: streaks (measured solid, Tidewatch's guesses dotted); biology: stipple clouds (Shoal's guesses as dashed ellipses); acoustics: refracted ray arcs, count by coverage; weather: cloud crispness | data view (`d`) names each domain at its own mark with its coverage |
-| Models | where they act: Bedrock's guessed sediment bands (faint, sometimes wrong at 1 − accuracy), Tidewatch's dotted currents, Shoal's dashed fish ellipses; labels at the water they serve | models view (`m`); Bedrock's thread in the sky |
-| Compute | Lantern Hall, bays cut into the stone under the home shelf; lamps per unit: orange training, white serving, grey idle; heat plumes rise through the shelf water | click the closed bays to lease (B); click the pegged-out rock to dig a bay (buyCluster); compute view (`g`) |
-| Money | the runway: an orange rope laid along the moon arc to the moon the cash runs dry; a pencilled order lengthens or cuts it; a payout extends it from the deadline | money view (`w`) draws each revenue and cost from its source (client hulls, hall, fleet, people) to the lantern |
-| Contracts | client infrastructure as ghosts that solidify when won: four turbines on the Banks, the cargo ship on the Halde lane, a dashed cable over Corran, a pilot boat at home; their dates hang in the sky | click the cable to bid; plan contracts lens (`c`) |
-| Rivals | Abyssal's graphite survey ship with multibeam fans (their soundings are fans, ours are plumb lines; Meridian's are lead-line crosses); Tidewright's green workboat; Meridian far on the trench; Abyssal's barbed thread in the race | hail Tidewright (C); hover Abyssal; plan rivals lens (`r`) |
-| Progression | tier and standing under the lantern; locked water labelled "opens at tier 3" and drawn without survey | reached by winning; Ember opens in place |
-| Events | pinned to the object they happened to, after the time-lapse | appear as notes; no log panel |
-| Time | the moon: hold it to let the month pass; the time-lapse sails hulls, drops plumbs and grab samplers, collapses the shimmer, and solidifies or fades the client's ghosts | press and hold the moon or Space |
+| Fleet | hulls at the surface of the section; top-down hulls and routes in the plan | drag Petrel's bow to the Banks; drag the stay grip on the moon arc (1 to 4 moons); click Skua to recall it; in the plan, drag any hull glyph onto a region; Kittiwake in refit refuses |
+| Survey data (six domains) | bathymetry: plumb lines with dot feet; seabed: sediment band, crisp where grabbed; currents: streaks (measured solid, Tidewatch's guesses dotted); biology: stipple clouds (Shoal's guesses dashed); acoustics: refracted ray arcs; weather: cloud crispness | click a region's water: the data view names each domain at its own mark with its coverage |
+| Models | where they act: Bedrock's guessed sediment bands, Tidewatch's dotted currents, Shoal's dashed fish ellipses; Bedrock's bob on the Banks mast | click the Banks mast for the models view; there, click a model's water to pencil focusing training on it, and again to ink |
+| Compute | Lantern Hall: lamps per unit, orange training, white serving, grey idle; heat plumes rise through the shelf water | click the Hall for its view. There, click a training bay to move eight lamps to serving, or a serving or dark bay to bring them to training (allocate); the pencil relights the bays. Click the closed bays to lease (B); click the pegged-out rock to dig a bay, hatched red when we cannot pay |
+| Money | the runway rope on the moon arc; a payout extends it from its deadline | click the rope: the money view draws each flow from its source to the lantern |
+| Contracts | client infrastructure as ghosts that solidify when won: turbines on the Banks, the cargo ship on the Halde lane, a dashed cable over Corran; the race devices in the water below them | click the turbines or the Halde and Corran buoys for the contracts view; click the cable to pencil a bid; plan contracts lens |
+| Rivals | Abyssal's graphite survey ship with multibeam fans; Tidewright's green workboat; Meridian far on the trench; their bobs on the devices | click Abyssal's hull; hail Tidewright (C); plan rivals lens |
+| Progression | the Hall's levels; Ember's veil | click the pegged-out gallery or Ember: the progression view names the tier, the open galleries and the next one, and what this month's order does toward it, read from the preview's events |
+| Events | pinned to the object they happened to, after the time-lapse | notes; no log panel |
+| Time | the moon | press and hold the moon or Space |
+
+Esc clears the pencil, otherwise it comes home. A deliberate wheel-out at full view pulls
+back to the plan. Every object view has a key (see the README).
 
 The three answers to the month's question are presets of these acts, each with a
-two-line caption at its object: drag Petrel to the Banks (A), open the leased bays (B),
-hail Tidewright (C). Custom stays are made by dragging the stay grip on the moon arc.
+two-line caption at its object:
+- drag Petrel to the Banks (A);
+- open the leased bays (B);
+- hail Tidewright (C).
+
+Custom stays come from the stay grip. Other orders (allocate, focus, recall, bid, dig)
+come from their objects.
 
 ## Identity
 
@@ -83,6 +144,13 @@ italic 400 for proper names — regions, hulls, models, rivals, the moon. Scale:
 floor (sub-lines, captions), 17 px names, 20 px the moon, 24 px region names in water,
 17 px cash. No numeral larger than 17 px anywhere; no headline.
 
+Tabular numerals apply only to figures. Every label sits on a crisp 1 to 2 px outline of
+paper, a cartographic halo, so it reads across lines and water. The label layer samples
+the stone drawn under each label. On dark stone the label turns light and its outline
+dark, so contrast stays at least 4.5:1 wherever it lands. Critical labels are forced and
+never dropped: cash, the company, the moon, the presets and dated matters. Rival notes pin
+to the rival's hull. Toasts sit in the sky, under the moon.
+
 ### Materials and light
 
 Matte enamel hulls with a submerged part seen through cut water; stone with soft strata
@@ -97,34 +165,58 @@ gondola, Tidewright's workboat, Meridian's ship, cargo ship, pilot boat, AUV, gl
 turbine (ghost / likely / ours / theirs), lighthouse, hall bay (owned / leased / offer /
 cluster dig), quay crane for refit, plumb bob, grab sampler, multibeam fan, lead-line cross,
 moon with phase, the rope, the datum, threads (solid, dashed, barbed), bobs (round ours,
-hollow Tidewatch, diamond Abyssal, square Meridian). No icon set, no emoji, no images.
+hollow Tidewatch, diamond Abyssal, square Meridian), the race mast and buoys with their
+mark bars and the winner's ring, the deadline pendants, Ember's veil, the Hall's galleries,
+core store and lift shaft, the chalk-pegged dig, and the red hatch for a site we cannot pay
+for. No icon set, no emoji, no images.
 
 ### Motion and sound intent
 
-Motion: hulls bob and roll slightly; plumes rise from the hall; shimmer breathes slowly
-(about a 9 s cycle); currents drift; the moon's ready ring pulses gently. The time-lapse is
-about six seconds: hulls sail first, then soundings and grab samplers fall in order along
-the cut, the shimmer settles, the race re-forms with the new month, then events pin to
-their objects. Sound (not built): a low swell bed; a soft wooden tick for each sounding
-landing; the moon hold as a rising tone that resolves on release; no alert sounds — risk is
-told by the warn colour on the object.
+Motion:
+- hulls bob and roll slightly;
+- plumes rise from the Hall;
+- the shimmer breathes slowly, on about a 9 s cycle;
+- currents drift;
+- the moon's fill ring grows while it is held.
+
+The time-lapse is about six seconds. Hulls sail first, then soundings and grab samplers
+fall in order along the cut, and the shimmer settles. Then the race devices take the new
+month's figures.
+
+On bid day the devices land on the sim's result and the winner is ringed. The device then
+fades as the farm rises and the rope extends. Events pin to their objects at the end.
+
+Sound (not built):
+- a low swell bed;
+- a soft wooden tick for each sounding landing;
+- the moon hold as a rising tone that resolves on release;
+- no alert sounds: risk is told by the warn colour on the object.
 
 ## Refusals
 
 No panel, card, tile, list of options, KPI, progress bar, kicker or headline. No dark
-navy box with lights. No chart strip in the sky: the sky's lines are plumb lines and
-threads hung from moons. No whale, no fathom ruler, no ornamental fauna. No floating
-panels over the map; the plan carries cartographic labels only. No text on canvas: every
+navy box with lights. No chart strip in the sky: the sky holds the moon arc, the rope and
+dated pendants; the race is a plumb device in the water. No whale, no fathom ruler, no
+ornamental fauna. No floating panels over the map; the plan carries cartographic labels only. No text on canvas: every
 word is in the label layer, which places labels by priority and drops what collides.
 
 ## Mechanics proposals (not built)
 
-- **Stay as a real choice.** The sim takes `turns` on `assign`; a stay of 3 or 4 moons is
-  already playable through the grip. Proposal: let a longer stay at the Banks raise seabed
-  coverage with diminishing returns, so the grip is a trade with Halde, not just time.
-- **Sections as places.** Each named cut could hold a standing interest (a client's cable,
-  a rival's survey) so swinging the beam is part of the plan, not only viewing.
-- **Acoustics with a buyer.** Acoustic coverage is drawn but nothing needs it; a navy or
-  cable client needing sound-speed profiles would give it a race of its own.
-- **Abyssal's line from their own state.** The incumbent's thread is presentation-only
-  between now and the bid; a sim field for their accuracy by month would remove that.
+- **B as bay doors.** The lease is one 32-unit preset in the sim. Proposal: the offered
+  block becomes one to three bays of 16 units at a per-bay price, so the bay doors become a
+  grip. Drag the doors open over one, two or three bays, and the Banks device re-hangs
+  Bedrock for each. This needs a `lease` action with a unit count.
+- **Abyssal reacts to B.** In the sim, the lease changes only our own figures. Proposal: a
+  rival response to our compute, such as Abyssal leasing from the same yard, so that B has
+  a cost beyond money that can be drawn on Abyssal's hull.
+- **Stay as a real choice.** The sim takes `turns` on `assign`, so a stay of 3 or 4 moons
+  is playable through the grip. Proposal: a longer stay at the Banks raises seabed coverage
+  with diminishing returns, so the grip is a trade with Halde and not only time.
+- **Sections as places.** Each named cut could hold a standing interest, such as a client's
+  cable or a rival's survey, so that swinging the beam is part of the plan and not only
+  viewing.
+- **Acoustics with a buyer.** Acoustic coverage is drawn but nothing needs it. A navy or
+  cable client that needs sound-speed profiles would give it a race of its own.
+- **Abyssal's line from their own state.** The incumbent's bob is placed by a
+  presentation-only mapping between now and the bid. A sim field for their accuracy by
+  month would remove it.

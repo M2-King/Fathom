@@ -66,12 +66,25 @@ export class Labels {
       // keep the world's words out of the sky/shore lines the HUD is set in
       for (const r of this.reserved) {
         if (!hit([L, T, L + bw, T + bh], r)) continue;
-        if (!s.always && !s.push) { T = NaN; break; }
-        T = r[3] + 8; // events must be read: slide them below the HUD line instead
+        if (!s.always && !s.push && !s.keep) { T = NaN; break; }
+        T = r[3] + 8; // words that must be read slide below the HUD line instead
       }
       if (Number.isNaN(T)) { it.el.style.display = 'none'; continue; }
-      const box = [L, T, L + bw, T + bh];
-      if (!s.always && placed.some(b => !(box[2] < b[0] - 4 || box[0] > b[2] + 4 || box[3] < b[1] - 2 || box[1] > b[3] + 2))) { it.el.style.display = 'none'; continue; }
+      // re-flow: a label that collides tries a few slots above and below its point before it gives way;
+      // tracked numbers (keep) are never dropped
+      let box = [L, T, L + bw, T + bh];
+      const free = (bx) => !placed.some(b => hit(bx, b)) && !this.reserved.some(r => hit(bx, r));
+      if (!s.always && !free(box)) {
+        let found = null;
+        for (const k of [-1, 1, -2, 2, -3, 3]) {
+          const T2 = T + k * (bh + 4);
+          if (T2 < 8 || T2 + bh > h - 8) continue;
+          const b2 = [L, T2, L + bw, T2 + bh];
+          if (free(b2)) { found = b2; break; }
+        }
+        if (found) { box = found; T = found[1]; }
+        else if (!s.keep) { it.el.style.display = 'none'; continue; }
+      }
       placed.push(box);
       it.el.style.transform = `translate(${Math.round(L)}px, ${Math.round(T)}px)`;
     }

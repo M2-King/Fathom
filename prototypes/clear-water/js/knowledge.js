@@ -10,7 +10,7 @@
 
 import { WORLD, REGIONS, REGION_ORDER, REGION_ALL, regionWeightsAll } from './basin.js';
 import { DOMAINS, regionKnowledge, modelAccuracy } from '../sim/fathom-sim.js';
-import { mulberry, clamp } from './noise.js';
+import { mulberry, clamp, fbm } from './noise.js';
 
 export const N = 384; // knowledge texture resolution
 
@@ -26,7 +26,7 @@ const texX = (i) => WORLD.x0 + (i + 0.5) / N * WORLD.w;
 const texZ = (j) => WORLD.z0 + (j + 0.5) / N * WORLD.d;
 
 export class Knowledge {
-  constructor() {
+  constructor(hAt = null) {
     const n = N * N;
     this.region = new Int8Array(n).fill(-1);
     this.weight = new Float32Array(n);
@@ -46,7 +46,13 @@ export class Knowledge {
         const rot = key in OVERRIDE ? OVERRIDE[key] : DOM_ROT[d];
         this.frames[key] = this._frame(r, STRIP_ANGLE[r] + rot, d === 'weather' ? Math.ceil(STRIP_N[r] / 3) : STRIP_N[r]);
       }
-      for (const rv of Object.keys(RIVAL_ROT)) this.frames[r + '|rival-' + rv] = this._frame(r, STRIP_ANGLE[r] + RIVAL_ROT[rv], Math.ceil(STRIP_N[r] * 0.8));
+      for (const rv of Object.keys(RIVAL_ROT)) {
+        // a rival's hull still runs lines (its frontier), but what it knows is drawn as patches that follow the
+        // seabed: shallows first, in soft-edged islands, never a ruled block
+        const F = this._frame(r, STRIP_ANGLE[r] + RIVAL_ROT[rv], Math.ceil(STRIP_N[r] * 0.8));
+        F.fill = this._patchFill(r, rv, hAt);
+        this.frames[r + '|rival-' + rv] = F;
+      }
     }
     this.spots = {};
     for (const r of REGION_ALL) {
@@ -59,6 +65,20 @@ export class Knowledge {
       }
       this.spots[r] = list;
     }
+  }
+
+  _patchFill(r, rv, hAt) {
+    const idx = this.idx[r], seed = { abyssal: 3.1, tidewright: 7.7, meridian: 12.4 }[rv] || 1;
+    const score = new Float32Array(idx.length);
+    for (let k = 0; k < idx.length; k++) {
+      const q = idx[k], x = texX(q % N), z = texZ((q / N) | 0);
+      const depth = hAt ? Math.max(0, -hAt(x, z)) : 60;
+      score[k] = 0.62 * fbm(x * 0.0016 + seed * 31, z * 0.0016 - seed * 17, 3) + 0.38 * clamp(depth / 140);
+    }
+    const order = Array.from(idx.keys()).sort((a, b) => score[a] - score[b]);
+    const fill = new Float32Array(idx.length);
+    order.forEach((k, m) => { fill[k] = (m + 0.5) / idx.length; });
+    return fill;
   }
 
   _frame(r, ang, ns) {
@@ -219,6 +239,9 @@ export class Knowledge {
         C[q * 4] = Math.round(255 * Math.max(reach, m[q]));
       }
     }
+    // the model's reach dissolves softly: no texel steps at region rims
+    { const rc = new Float32Array(n); for (let q = 0; q < n; q++) rc[q] = C[q * 4] / 255;
+      const rb = blur(rc, 2); for (let q = 0; q < n; q++) C[q * 4] = Math.round(255 * Math.max(rb[q], m[q])); }
     return { A, B, C, own, spots, est, regionParams: regionParams(state) };
   }
 
@@ -280,7 +303,7 @@ function blur(src, r) {
 export function regionParams(state) {
   const bed = modelAccuracy(state, 'bedrock');
   const train = state.gpu.training;
-  const vivid = clamp((train - 24) / 48); // compute pushed into training
+  const vivid = clamp((train - 40) / 32); // compute pushed into training beyond the base 40 units: the sim's own brute-force term (modelCeiling)
   const out = {};
   for (const id of REGION_ORDER) {
     const R = state.regions.find(r => r.id === id);

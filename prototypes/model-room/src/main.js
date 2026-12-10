@@ -7,12 +7,13 @@ import { createGame } from '../sim/fathom-sim.js';
 import { buildTerrain, mapToTable, tableToMap, GEO, vesperWorld, TABLE_W, TABLE_D, REGION_IDS, GW, GH } from './terrain.js';
 import { carveMasks, carveSurface, staticTextures } from './carving.js';
 import { createRelief } from './relief.js';
-import { createHall, setSun, makeRack, setRackLoad, rackX, RACK, makeGantry, FLOOR, BASE_Y, RAIL_Z, ROOM, std } from './hall.js';
+import { createHall, setSun, makeRack, setRackLoad, rackX, RACK, makeGantry, makeMillRails, FLOOR, BASE_Y, RAIL_Z, ROOM, std } from './hall.js';
 import * as P from './pieces.js';
 import { createLabels } from './labels.js';
-import { buildProjection, buildFlow, drawNames, routePath } from './projection.js';
+import { buildProjection, buildFlowCanvas, drawNames, routePath } from './projection.js';
 import { carveSpec, PATCH_AT, sunFor, bedrockUnits, toolSpacing, readPreview, runway, costsPerTurn, modelAccuracy, regionKnowledge, gpuUnits, DOMAINS, DOMAIN_LABEL, fmtM, pct } from './adapter.js';
 import { createLate, createTurn1 } from './scenarios.js';
+import { createResinTop } from './water.js';
 
 const q = new URLSearchParams(location.search);
 const SHOT = q.get('shot') || '';
@@ -39,13 +40,25 @@ const CAMQ = q.get('cam') ? { pos: q.get('cam').split(',').map(Number), at: (q.g
 let game = createGame();
 let scenario = 'live';           // 'live' | 'late' | 'turn1' (fabricated, marked on screen)
 const S = () => game.state;
-const isDecisionTurn = () => scenario === 'live' && S().turn === 14;
+// the sim poses its one decision in the month the scenario opens; read that month from the sim, not typed in
+const DECISION_TURN = game.state.turn;
+const isDecisionTurn = () => scenario === 'live' && S().turn === DECISION_TURN;
+// two rules the sim keeps inside its turn logic, read by asking scratch copies of the sim, never typed in:
+// the reputation tier 3 needs (binary search on a copy with the siting marked won), and a cluster's install time
+const RULES = (() => {
+  const out = { tier3Rep: null, installMonths: null };
+  const fires = (rep) => { const g = createGame(); g.state.company.reputation = rep; const c = g.state.contracts.find(x => x.id === 'vesper-wind'); if (c) c.status = 'won'; return g.preview(null, 1).events.some(e => e.kind === 'progress'); };
+  if (fires(100) && !fires(0)) { let lo = 0, hi = 100; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (fires(m)) hi = m; else lo = m; } out.tier3Rep = hi; }
+  const g = createGame(); g.state.company.cash = 99; if (g.do({ type: 'buyCluster' }).ok && g.state.gpu.cluster) out.installMonths = g.state.gpu.cluster.installLeft;
+  return out;
+})();
 
 // ---------------- world ----------------
 const T = buildTerrain();
 const statics = staticTextures(T);
 const relief = createRelief(statics);
-scene.add(relief.mesh, relief.skirt);
+scene.add(relief.mesh, relief.skirt, relief.waterSkirt);
+const resin = createResinTop(); scene.add(resin.mesh);
 const H = createHall(scene);
 const tp = (mx, my, y = 0) => { const [X, Z] = mapToTable(mx, my); return new THREE.Vector3(X, y, Z); };
 const ground = (X, Z) => relief.heightAt(X, Z);
@@ -53,20 +66,21 @@ const SEA = 0.0;
 const CLIENT_Z = TABLE_D / 2 + 0.115;
 const REGION_C = { shelf: [0.97, 0.77], halde: [0.25, 0.57], vesper: [1.13, 0.5], corran: [1.0, 0.22], ember: [0.26, 0.17], basin: [0.8, 0.4], ardent: [0.62, 0.42], gannet: [1.42, 0.38] };
 
-// engraved names, cut into the plaster
+// region names, etched into the resin: dark letters over shallow water, pale letters over deep
 const NAMES = {
-  shelf: { text: 'SHELF NORTH', x: 1.12, y: 0.705, size: 30, track: 6 },
-  halde: { text: 'HALDE STRAIT', x: 0.2, y: 0.618, size: 26, track: 5 },
-  vesper: { text: 'VESPER BANKS', x: 1.3, y: 0.612, size: 28, track: 6, rot: -0.61 },
-  corran: { text: 'CORRAN TRENCH', x: 1.15, y: 0.12, size: 30, track: 7, rot: 0.08 },
-  ember: { text: 'EMBER RIDGE', x: 0.2, y: 0.045, size: 26, track: 6, rot: -0.45 },
-  basin: { text: 'LANTERN BASIN', x: 0.86, y: 0.47, size: 26, track: 7 },
-  ardent: { text: 'ARDENT SEAMOUNT', x: 0.62, y: 0.335, size: 20, track: 4 },
-  gannet: { text: 'GANNET SEAMOUNT', x: 1.42, y: 0.3, size: 20, track: 4 },
+  shelf: { text: 'Shelf North', x: 1.2, y: 0.712, size: 62, track: 3 },
+  halde: { text: 'Halde Strait', x: 0.33, y: 0.532, size: 50, track: 2, rot: 0.02 },
+  vesper: { text: 'Vesper Banks', x: 1.28, y: 0.4, size: 54, track: 2, rot: -0.61 },
+  corran: { text: 'Corran Trench', x: 1.16, y: 0.118, size: 50, track: 3, rot: 0.08 },
+  ember: { text: 'Ember Ridge', x: 0.24, y: 0.05, size: 44, track: 2, rot: -0.45 },
+  basin: { text: 'Lantern Basin', x: 0.86, y: 0.47, size: 46, track: 3 },
+  ardent: { text: 'Ardent Seamount', x: 0.62, y: 0.335, size: 34, track: 1 },
+  gannet: { text: 'Gannet Seamount', x: 1.42, y: 0.3, size: 34, track: 1 },
 };
+const inkFor = (n) => { const i = Math.min(GW - 1, Math.floor(n.x / 1.6 * GW)), j = Math.min(GH - 1, Math.floor(n.y * GH)); return T.Z[j * GW + i] > -0.05 ? 'dark' : 'light'; };
 async function engrave() {
   await document.fonts.load("600 30px 'Mona Sans'");
-  drawNames(relief.textCanvas, S().regions.map(r => NAMES[r.id]).filter(Boolean).map(n => ({ ...n, weight: 640 })));
+  drawNames(relief.textCanvas, S().regions.map(r => NAMES[r.id]).filter(Boolean).map(n => ({ ...n, weight: 620, ink: inkFor(n) })));
   relief.tText.needsUpdate = true;
 }
 relief.U.uText.value = NOTEXT ? 0 : 1;
@@ -88,19 +102,18 @@ for (let i = 0; i < 12; i++) {
   }
   fr.position.set(bays[i].x, 0, RACK.z); scene.add(fr); bayMarks.push(fr);
 }
-// proposal B: four frosted-glass racks stood in the empty bays
-const glassRackMat = new THREE.MeshPhysicalMaterial({ color: 0xc9d5f2, roughness: 0.45, transparent: true, opacity: 0.4, depthWrite: false, clearcoat: 0.4 });
+// proposal B: four frosted-glass cabinets stood in the empty bays; they light up when you look at the lease
+const glassRackMat = new THREE.MeshPhysicalMaterial({ color: 0xcdd8f4, roughness: 0.42, transparent: true, opacity: 0.42, depthWrite: false, clearcoat: 0.5 });
 const glassRacks = [];
 for (let i = 8; i < 12; i++) {
   const g = new THREE.Group();
-  const body = new THREE.Mesh(P.rb(RACK.w, RACK.h, RACK.d, 0.012), glassRackMat); body.position.y = FLOOR + RACK.h / 2 + 0.03; g.add(body);
-  const units = [];
-  for (let u = 0; u < 8; u++) {
-    const sl = new THREE.Mesh(new THREE.PlaneGeometry(RACK.w - 0.12, 0.15), new THREE.MeshBasicMaterial({ color: 0x8ea2d8, toneMapped: false, transparent: true, opacity: 0.35 }));
-    sl.position.set(0, FLOOR + 0.26 + u * 0.225, RACK.d / 2 + 0.02); g.add(sl); units.push(sl);
-  }
-  g.position.set(bays[i].x, 0, RACK.z); g.userData = { units, body, proposal: 'B' }; scene.add(g); glassRacks.push(g);
+  const body = new THREE.Mesh(P.rb(RACK.w, RACK.h - 0.02, RACK.d, 0.026), glassRackMat); body.position.y = FLOOR + (RACK.h - 0.02) / 2 + 0.02; g.add(body);
+  const lamp = makeRack(false); const top = lamp.userData.top, wash = lamp.userData.wash;
+  lamp.remove(top); lamp.remove(wash); g.add(top); g.add(wash);
+  top.material = top.material.clone(); top.material.transparent = true; top.material.opacity = 0.75;
+  g.position.set(bays[i].x, 0, RACK.z); g.userData = { body, proposal: 'B', lamp }; scene.add(g); glassRacks.push(g);
 }
+function setGlassRackLoad(on) { glassRacks.forEach(g => { setRackLoad(g.userData.lamp, on ? Array(8).fill('train') : [], on ? 1 : 0); }); }
 
 // ---------------- the models: one projector each, on a bar under the ceiling ----------------
 const projBar = new THREE.Group(); scene.add(projBar);
@@ -132,7 +145,7 @@ function aimBeam(h, id, on) {
   b.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), d.normalize());
 }
 
-const gantry = makeGantry(); scene.add(gantry);
+const gantry = makeGantry(); scene.add(gantry); scene.add(makeMillRails());
 const GANTRY_PARK = TABLE_W / 2 + 0.12;
 gantry.position.set(GANTRY_PARK, 0, 0);
 const DUSTN = 160; const dustPos = new Float32Array(DUSTN * 3); const dustGeo = new THREE.BufferGeometry(); dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
@@ -147,7 +160,9 @@ const ourStack = P.makeShareStack(P.M.cobalt); ourStack.position.set(-TABLE_W / 
 
 // gauges stand beside the clients whose deadlines they judge
 const gauges = new Map();
-function gaugeFor(id) { if (!gauges.has(id)) { const g = P.makeGauge(); scene.add(g); gauges.set(id, g); } return gauges.get(id); }
+function gaugeFor(id, lo, hi) { if (!gauges.has(id)) { const g = P.makeGauge(lo, hi); scene.add(g); gauges.set(id, g); } return gauges.get(id); }
+// a rust collar round a client's model: the work is on the table but you cannot bid for it yet
+const collar = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.0045, 10, 64), P.M.rust); collar.rotation.x = Math.PI / 2; collar.visible = false; scene.add(collar);
 
 // ---------------- clients' models ----------------
 function makeLander() {
@@ -164,12 +179,12 @@ const clientModels = new Map();
 function clientModel(c) {
   if (clientModels.has(c.id)) return clientModels.get(c.id);
   const k = CLIENT_KIND[c.id] || 'lander'; let o;
-  if (k === 'wind') { o = P.makeWindFarmModel(); o.scale.setScalar(0.62); }
+  if (k === 'wind') { o = P.makeWindFarmModel(); o.scale.setScalar(0.78); }
   else if (k === 'cable') { o = P.makeCableModel(); o.scale.setScalar(0.75); }
   else if (k === 'ship' || k === 'pilot' || k === 'turbine') {
     o = new THREE.Group(); const post = new THREE.Mesh(P.rb(0.012, 0.06, 0.012, 0.002), P.M.client); post.position.y = 0.03; post.castShadow = true; o.add(post);
     const m = k === 'ship' ? P.makeShipModel() : k === 'pilot' ? P.makePilotBoat() : P.makeTurbine(0.06);
-    m.scale.setScalar(k === 'ship' ? 0.42 : k === 'pilot' ? 0.75 : 1); m.position.y = k === 'turbine' ? 0.06 : 0.068; o.add(m);
+    m.scale.setScalar(k === 'ship' ? 0.6 : k === 'pilot' ? 0.85 : 1); m.position.y = k === 'turbine' ? 0.06 : 0.068; o.add(m);
     const base = new THREE.Mesh(P.cyl(0.02, 0.004, 0.02, 24), P.M.client); base.position.y = 0.002; o.add(base);
   }
   else if (k === 'trawler') o = makeTrawler();
@@ -179,7 +194,7 @@ function clientModel(c) {
 // what a client puts on the sea when the work is real
 const shipModel = P.makeShipModel(); scene.add(shipModel);
 const pilotBoat = P.makePilotBoat(); scene.add(pilotBoat);
-const sitedTurbines = []; for (let i = 0; i < 6; i++) { const t = P.makeTurbine(0.075); t.visible = false; scene.add(t); sitedTurbines.push(t); }
+const sitedTurbines = []; for (let i = 0; i < 6; i++) { const t = P.makeTurbine(0.12, 2.2, P.M.cobalt); t.visible = false; scene.add(t); sitedTurbines.push(t); }
 const cableLaid = { mesh: null };
 function layCable(on) {
   if (!on) { if (cableLaid.mesh) cableLaid.mesh.visible = false; return; }
@@ -215,13 +230,20 @@ function rivalToken(id, i) {
   return pool[i];
 }
 // rivals sit across the table: a low bench along the far side, each with an enamel plate and their share in discs
-const PED_Z = -TABLE_D / 2 - 0.62, PED_Y = 0.03;
-const bench = new THREE.Mesh(P.rb(3.1, PED_Y - FLOOR, 0.36, 0.012), std(0xd6d2ca, 0.8, 0.0)); bench.position.set(0, (PED_Y + FLOOR) / 2, PED_Z); bench.castShadow = bench.receiveShadow = true; scene.add(bench);
+const PED_Z = -TABLE_D / 2 - 0.6, PED_Y = 0.0;
+// the bench: a long slab of pale honed stone on two plinths
+const benchTop = new THREE.Mesh(P.rb(3.2, 0.06, 0.42, 0.01), std(0xe2ded6, 0.6)); benchTop.position.set(0, PED_Y - 0.03, PED_Z); benchTop.castShadow = benchTop.receiveShadow = true; scene.add(benchTop);
+for (const x of [-1.15, 1.15]) { const leg = new THREE.Mesh(P.rb(0.5, PED_Y - 0.06 - FLOOR, 0.3, 0.008), std(0xcfcac1, 0.7)); leg.position.set(x, (PED_Y - 0.06 + FLOOR) / 2, PED_Z); leg.castShadow = leg.receiveShadow = true; scene.add(leg); }
+const bench = benchTop;
 const pedestals = {};
 [['abyssal', 0.95], ['meridian', 0.0], ['tidewright', -0.95]].forEach(([id, x]) => {
   const g = new THREE.Group(); g.position.set(x, 0, PED_Z);
-  const plate = new THREE.Mesh(P.rb(0.42, 0.012, 0.2, 0.004), rivalMat[id]); plate.position.set(0, PED_Y + 0.006, 0.02); plate.castShadow = true; plate.receiveShadow = true; g.add(plate);
-  const stack = P.makeShareStack(rivalMat[id]); stack.position.set(0.12, PED_Y + 0.012, 0.02); g.add(stack);
+  const plate = P.makePlaque(rivalMat[id], 0.26); plate.position.set(-0.09, PED_Y, 0.1); g.add(plate);
+  // their flagship, as a scale model on a clear stand
+  const ship = P.makeVessel({ L: id === 'tidewright' ? 0.11 : 0.16, hullMat: rivalMat[id], deckMat: id === 'abyssal' ? std(0x3a3c41, 0.4) : P.M.deck, aframe: id !== 'tidewright' });
+  ship.position.set(-0.08, PED_Y + 0.034, -0.07); ship.rotation.y = 0.12; g.add(ship);
+  for (const dx of [-0.035, 0.035]) { const st = new THREE.Mesh(P.rb(0.006, 0.03, 0.03, 0.002), P.M.rod); st.position.set(-0.08 + dx, PED_Y + 0.015, -0.07); g.add(st); }
+  const stack = P.makeShareStack(rivalMat[id]); stack.position.set(0.16, PED_Y, 0.02); g.add(stack);
   g.userData = { stack, id, plate }; scene.add(g); pedestals[id] = g;
 });
 // proposal A: a frosted-glass Petrel already set on the Banks by a colleague
@@ -232,8 +254,25 @@ const glassCoreMat = new THREE.MeshPhysicalMaterial({ color: 0x8fd6b6, roughness
 const solidCoreMat = std(0xbfb59f, 0.85);
 // Ember Ridge: locked under a plate
 const lid = P.makeLid(0.86, 0.5); scene.add(lid);
-const hand = P.makeHandCaster(); scene.add(hand);
 const ghostAbyssal = P.makeVessel({ L: 0.15, hullMat: P.M.ghostBlack, deckMat: P.M.ghostBlack, aframe: true }); ghostAbyssal.visible = false; scene.add(ghostAbyssal);
+
+// ---------------- consequences, as objects: what an option would do, set where it would happen ----------------
+const ghostAll = (o, m) => o.traverse(x => { if (x.isMesh && x !== o.userData.rod && x !== o.userData.foot) { x.material = m; x.castShadow = false; } });
+const ghostCarriage = P.makeCarriage(P.M.ghostCobalt, P.M.ghostCobalt); ghostCarriage.visible = false; scene.add(ghostCarriage);
+const ghostRod = P.makeRunwayRod(P.M.ghostCobalt); ghostRod.visible = false; scene.add(ghostRod);
+const PIN_MAT = { good: [P.M.ghostCobalt, P.M.cobalt], warn: [P.M.ghostAmber, P.M.amber], bad: [P.M.ghostRust, P.M.rust] };
+const PIN_Z = RAIL_Z - 0.06;
+const pins = []; for (let i = 0; i < 4; i++) { const p = P.makeRailPin(P.M.ghostCobalt); p.visible = false; scene.add(p); pins.push(p); }
+const payout = P.makeCoinStack(P.M.client, 16); scene.add(payout);
+const payoutCut = P.makeCoinStack(P.M.ghostGreen, 8); scene.add(payoutCut);
+const banksSeal = P.makeSeal(P.M.ghostCobalt); banksSeal.visible = false; scene.add(banksSeal);
+const TURB_H = 0.12, TURB_BOLD = 2.2;
+const ghostTurbines = []; for (let i = 0; i < 6; i++) { const t = P.makeTurbine(TURB_H, TURB_BOLD); ghostAll(t, P.M.glassWhite); t.userData.tp.material = P.M.ghostCobalt; t.visible = false; scene.add(t); ghostTurbines.push(t); }
+const ghostAbyssalBanks = P.makeVessel({ L: 0.15, hullMat: P.M.ghostBlack, deckMat: P.M.ghostBlack, aframe: true }); ghostAbyssalBanks.visible = false; scene.add(ghostAbyssalBanks);
+const ghostTide = P.makeVessel({ L: 0.085, hullMat: P.M.ghostGreen, deckMat: P.M.ghostGreen, aframe: false }); ghostTide.visible = false; scene.add(ghostTide);
+const wonSeal = P.makeSeal(P.M.cobalt); wonSeal.visible = false; scene.add(wonSeal);
+const sealSpot = () => { const sp = new THREE.Vector3(); P.TURBINE_SITES.forEach(([u, v]) => sp.add(tp(...vesperWorld(u, v)))); sp.multiplyScalar(1 / P.TURBINE_SITES.length); return V(sp.x - 0.05, SEA + 0.0005, sp.z + 0.16); };
+const ghostShip = P.makeShipModel(); ghostAll(ghostShip, P.M.ghostClient); ghostShip.visible = false; scene.add(ghostShip);
 const labels = createLabels(document.getElementById('labels'));
 
 // ---------------- positions ----------------
@@ -254,7 +293,17 @@ function placeVessel(o, mx, my, heading = 0, lift = 0) {
   const p = tp(mx, my, SEA + lift);
   o.position.copy(p); o.rotation.set(0, heading, 0);
   P.pinTo(o, p.y, ground(p.x, p.z));
+  o.userData.baseY = p.y; o.position.y = p.y + (o.userData.liftCur || 0);
   o.userData.rod.visible = true; o.userData.foot.visible = true;
+}
+let slipAt;
+function slip() {
+  if (slipAt !== undefined) return slipAt; slipAt = null;
+  for (let r = 0.0; r <= 0.16 && !slipAt; r += 0.01) for (let a = 0; a < 6.28 && !slipAt; a += 0.2) {
+    const mx = SPOT.port[0] - 0.06 + Math.cos(a) * r, my = SPOT.port[1] + 0.02 + Math.sin(a) * r * 0.5; const p = tp(mx, my); const g = ground(p.x, p.z);
+    if (g > 0.004 && g < 0.03) slipAt = { mx, my, g };
+  }
+  return slipAt;
 }
 function placeSub(o, mx, my, depthFrac = 0.6, heading = 0.4, roll = 0) {
   const p = tp(mx, my); const g = ground(p.x, p.z); const y = Math.min(-0.006, g * (1 - depthFrac) + 0.0);
@@ -271,7 +320,7 @@ function carve(state) {
 function applyCarve(c, immediate = true) { carved = c; relief.setSurface(c.surf, immediate); relief.U.uToolSp.value = c.toolSp; }
 
 // ---------------- app state ----------------
-const app = { mode: 'plan', hover: null, held: null, preview: null, notes: [], resolveT: 0, freezeT: null, view: 'overview', forceStates: null, hoverC: false };
+const app = { mode: 'plan', hover: null, held: null, preview: null, notes: [], resolveT: 0, freezeT: null, view: 'overview' };
 const projCache = new Map();
 function previewFor(opt) {
   const key = `${scenario}:${S().turn}:${opt}:${S().decided || ''}`;
@@ -282,7 +331,7 @@ const activeOpt = () => app.held || app.preview || null;
 
 function syncWorld() {
   const s = S();
-  setSun(H, sunFor(s.turn, s.seasonLength));
+  setSun(H, sunFor(s.turn, s.seasonLength)); resin.U.uSunDir.value.copy(H.sun.position).normalize();
   // ---- fleet ----
   const seen = new Set();
   for (const v of s.fleet) {
@@ -297,8 +346,12 @@ function syncWorld() {
     if (!at) { const c = REGION_C[v.region] || REGION_C.shelf; at = [c[0] + (hash(v.id) - 0.5) * 0.12, c[1] + (hash(v.id + 'y') - 0.5) * 0.06]; }
     if (v.status === 'transit') at = [(at[0] + SPOT.port[0]) / 2, (at[1] + SPOT.port[1]) / 2 - 0.05];
     const head = v.id === 'petrel' && v.region === 'vesper' ? -0.6 : v.id === 'kittiwake' ? 1.2 : v.id === 'petrel' ? 0.05 : hash(v.id) * 6.28;
-    placeVessel(o, at[0], at[1], head, v.status === 'maintenance' ? 0.014 : 0);
-    if (v.id === 'kittiwake') { cradle.visible = v.status === 'maintenance'; cradle.position.copy(o.position); cradle.rotation.copy(o.rotation); }
+    placeVessel(o, at[0], at[1], head, 0);
+    if (v.id === 'kittiwake') {
+      cradle.visible = v.status === 'maintenance';
+      // in maintenance she is hauled out: on a cradle on the slipway by the port, out of the water
+      if (cradle.visible) { const sl = slip(); if (sl) { placeVessel(o, sl.mx, sl.my, 2.6, 0); o.userData.baseY = sl.g + 0.03; o.position.y = sl.g + 0.03; o.userData.rod.visible = o.userData.foot.visible = false; } cradle.position.copy(o.position); cradle.position.y -= 0.004; cradle.rotation.copy(o.rotation); }
+    }
   }
   if (!s.fleet.some(v => v.id === 'kittiwake' && v.status === 'maintenance')) cradle.visible = false;
   // AUVs: aboard their carrier, or down in the water column
@@ -344,17 +397,22 @@ function syncWorld() {
     if (waiting && c.deadline) {
       const o = clientModel(c); o.visible = true; o.position.set(P.railX(c.deadline) - 0.04, BASE_Y, CLIENT_Z); o.rotation.set(0, 0, 0);
       if (c.bidders && c.bidders.includes('player') && c.needs.some(n => n.model)) gaugeFor(c.id).visible = true;
+      const dn = c.needs.find(n => n.data);
+      if (dn) { gaugeFor(c.id, 0, 1).visible = true; o.userData.short = s.regions.find(r => r.id === c.region).coverage[dn.data] < dn.min; o.userData.contract = c.id; }
     }
     if (c.status === 'active') {
-      const o = clientModel(c); o.visible = true; o.position.set(P.railX(Math.min(36, c.renewsAt)), BASE_Y, CLIENT_Z + 0.02);
+      const o = clientModel(c); o.visible = true; o.position.set(P.railX(Math.min(36, c.renewsAt)), BASE_Y, CLIENT_Z + 0.02); o.rotation.set(0, 0, 0);
       if (c.id === 'halde-shipping') { shipModel.visible = true; placeVessel(shipModel, 0.31, 0.578, 0.06); }
       if (c.id === 'tidewatch-port') { pilotBoat.visible = true; placeVessel(pilotBoat, 0.85, 0.812, 2.0); }
       if (c.id === 'halde-shipping' && c.renewsAt - s.turn <= 6 && scenario === 'live') gaugeFor(c.id).visible = true;
     }
+    if (c.id === 'vesper-wind') { wonSeal.visible = c.status === 'won'; wonSeal.position.copy(sealSpot()); wonSeal.scale.setScalar(1); }
     if (c.id === 'vesper-wind' && c.status === 'won') sitedTurbines.forEach((t, i) => { const [u, v] = P.TURBINE_SITES[i]; const [mx, my] = vesperWorld(u, v); const p = tp(mx, my); t.position.set(p.x, SEA, p.z); t.rotation.y = -0.5; t.visible = true; });
     if (c.id === 'corran-cable' && c.status === 'won') layCable(true);
   }
   setGauges();
+  collar.visible = false;
+  for (const [, o] of clientModels) if (o.visible && o.userData.short) { collar.visible = true; collar.position.set(o.position.x, BASE_Y + 0.004, o.position.z); collar.scale.setScalar(app.hover === 'insufficient' ? 1.12 : 1); }
   // ---- compute wall ----
   const owned = s.gpu.owned, leased = s.gpu.leased, block = s.gpu.blocks.reduce((a, b) => a + b.units, 0);
   const total = owned + leased + block;
@@ -372,7 +430,7 @@ function syncWorld() {
     const lp = tp(0.25, 0.185); lid.rotation.y = 0.6; lid.position.set(lp.x, 0, lp.z); lid.updateMatrixWorld();
     let top = -1; const v3 = new THREE.Vector3();
     for (let a = -0.43; a <= 0.43; a += 0.03) for (let b2 = -0.25; b2 <= 0.25; b2 += 0.03) { v3.set(a, 0, b2).applyMatrix4(lid.matrixWorld); top = Math.max(top, ground(v3.x, v3.z)); }
-    lid.position.y = top + 0.018; lid.updateMatrixWorld();
+    lid.position.y = Math.max(top, 0) + 0.008; lid.updateMatrixWorld();
     for (const post of lid.userData.posts) { post.getWorldPosition(v3); post.scale.y = Math.max(0.01, lid.position.y - ground(v3.x, v3.z)); }
   }
   // ---- the models' projectors ----
@@ -390,14 +448,95 @@ function syncWorld() {
   placeVessel(glassPetrel, SPOT.petrel.vesper[0], SPOT.petrel.vesper[1], -0.6);
   glassRacks.forEach(g => g.visible = open);
   coreTray.visible = open;
-  coreTray.position.set(P.railX(29.5), BASE_Y, CLIENT_Z + 0.01); coreTray.rotation.y = -0.12;
+  coreTray.position.set(P.railX(29.5), BASE_Y + (coreTray.userData.liftCur || 0), CLIENT_Z + 0.01); coreTray.rotation.y = -0.12; coreTray.userData.baseY = BASE_Y;
   layCores(s.partnerships.some(p => p.rival === 'tidewright') ? 'solid' : (open && activeOpt() === 'C') ? 'glass' : 'none');
   railSync();
+  syncConsequences();
   updateProjection();
   const tw = s.models.find(m => m.id === 'tidewatch');
   relief.U.uFlow.value.x = tw ? 0.3 + 0.9 * Math.max(0, (tw.accuracy - 0.6) / 0.3) : 0;
   updateLabels();
   dirty = true;
+}
+
+// what the consequences are read from: the held or looked-at option before deciding; once committed,
+// the decision itself projected forward, until the Vesper siting is judged
+function consequenceState() {
+  const s = S(); if (scenario !== 'live') return null;
+  const vwc = s.contracts.find(c => c.id === 'vesper-wind'); if (!vwc || vwc.status !== 'bidding') return null;
+  const opt = activeOpt();
+  if (opt && !s.decided && app.mode === 'plan') return { pv: previewFor(opt), opt, inked: false };
+  if (s.decided && (app.mode === 'committed' || app.mode === 'resolved')) return { pv: previewFor(null), opt: s.decided, inked: true };
+  return null;
+}
+const optionAction = (id, type) => { const o = game.decision.options.find(x => x.id === id); return o && o.actions.find(a => a.type === type); };
+const shareOf = (s, opt) => { const p = s.partnerships.find(x => x.rival === 'tidewright'); if (p) return p.payoutShare; const a = optionAction(opt, 'partner'); return a ? a.payoutShare : 0; };
+function syncConsequences() {
+  const s = S(); const cs = consequenceState(); const pv = cs && cs.pv;
+  const now = performance.now();
+  // the rail: a glass carriage where the look-ahead ends, carrying the cash it would hold, and the runway it would have
+  ghostCarriage.visible = ghostRod.visible = !!pv;
+  if (pv) {
+    const x = P.railX(pv.end.turn);
+    ghostCarriage.position.set(x, BASE_Y + 0.016, RAIL_Z);
+    P.setCoins(ghostCarriage.userData.stack, pv.end.cash);
+    // its rod is the runway at its lowest point in the look-ahead: what the option costs you in safety
+    P.setRunway(ghostRod, x + 0.03, P.railX(Math.min(36.45, pv.end.turn + pv.minRunway)));
+    ghostRod.position.set(0, BASE_Y + 0.036, RAIL_Z + 0.004);
+  }
+  // pins in the rail at the months the consequences land: glass while it is an 'if', enamel once committed
+  const pinEv = []; if (pv) { const seen = new Set(); for (const e of pv.events) if (e.kind === 'contract' && !seen.has(e.contract)) { seen.add(e.contract); pinEv.push(e); } }
+  pins.forEach((p, i) => {
+    const e = pinEv[i]; const was = p.visible; p.visible = !!e; if (!e) return;
+    const key = `${e.contract}:${e.severity}:${cs.inked}`;
+    if (!was || p.userData.key !== key) { p.userData.key = key; p.userData.t0 = now; }
+    p.userData.head.material = (PIN_MAT[e.severity] || PIN_MAT.good)[cs.inked ? 1 : 0];
+    p.position.set(P.railX(e.turn) + 0.035, BASE_Y, RAIL_Z - 0.06);
+  });
+  // the prize: the client's fee as a stack of discs in front of their model
+  const vwc = s.contracts.find(c => c.id === 'vesper-wind');
+  const vm = vwc && clientModels.get(vwc.id);
+  const showPay = !!(vwc && vwc.status === 'bidding' && vm && vm.visible);
+  payout.visible = payoutCut.visible = showPay;
+  const win = !!(pv && pv.vesperEv && pv.vesperEv.severity === 'good');
+  if (showPay) {
+    const total = Math.round(vwc.payout / P.DISC_M);
+    const cut = win ? Math.round(vwc.payout * shareOf(s, cs.opt) / P.DISC_M) : 0;
+    P.setCoins(payout, (total - cut) * P.DISC_M, !pv ? P.M.client : win ? (cs.inked ? P.M.cobalt : P.M.ghostCobalt) : P.M.ghostBlack);
+    payout.position.set(vm.position.x - 0.045, BASE_Y, vm.position.z + 0.085);
+    P.setCoins(payoutCut, cut * P.DISC_M, P.M.ghostGreen);
+    payoutCut.visible = cut > 0;
+    // Tidewright's share, lifted off the stack and set aside
+    payoutCut.position.set(payout.position.x - 0.062, BASE_Y + 0.006, payout.position.z - 0.004); payoutCut.rotation.set(0, 0, 0.2);
+  }
+  // the Banks: whose they would be
+  banksSeal.visible = !!pv; ghostTurbines.forEach(t => t.visible = false); ghostAbyssalBanks.visible = false;
+  if (pv) {
+    banksSeal.position.copy(sealSpot());
+    const sm = win ? (cs.inked ? P.M.cobalt : P.M.ghostCobalt) : P.M.ghostBlack;
+    banksSeal.traverse(x => { if (x.isMesh) x.material = sm; });
+    if (win) ghostTurbines.forEach((t, i) => { const [u, v] = P.TURBINE_SITES[i]; const [mx, my] = vesperWorld(u, v); const p = tp(mx, my); t.position.set(p.x, SEA, p.z); t.rotation.y = -0.5; t.visible = true; });
+    else { const [ax, ay] = vesperWorld(0.02, 0.0); placeVessel(ghostAbyssalBanks, ax, ay, -0.6); ghostAbyssalBanks.visible = true; ghostAbyssalBanks.userData.rod.visible = ghostAbyssalBanks.userData.foot.visible = false; }
+  }
+  // Halde: a lost renewal takes the shipping alliance's model off the table edge, and their ship off our sea
+  const hs = s.contracts.find(c => c.id === 'halde-shipping'); const hm = hs && clientModels.get(hs.id);
+  const lost = !!(pv && pv.haldeEv && pv.haldeEv.severity === 'bad');
+  if (hm) {
+    // tipped over toward the front edge, greyed, half off its spot: the client walking away
+    if (lost && hm.visible) { hm.position.z = RAIL_Z + 0.115; hm.position.x += 0.1; hm.rotation.set(0, -0.9, 0); }
+    hm.traverse(x => { if (x.isMesh) x.material = lost ? P.M.leaving : P.M.client; });
+  }
+  ghostShip.visible = false;
+  if (lost && shipModel.visible) { shipModel.visible = false; ghostShip.visible = true; placeVessel(ghostShip, 0.31, 0.578, 0.06); ghostShip.userData.rod.visible = ghostShip.userData.foot.visible = false; }
+  // rivals: who moves where because of it
+  const rv = pv && pv.rivalEv[0];
+  ghostAbyssal.visible = !!(rv && rv.rival === 'abyssal' && !s.rivals.find(r => r.id === 'abyssal').movedOnHalde);
+  if (ghostAbyssal.visible) { placeVessel(ghostAbyssal, RIVAL_SPOT.abyssal.halde[0], RIVAL_SPOT.abyssal.halde[1], 0.3 + hash('abyssal1') * 5); ghostAbyssal.userData.rod.visible = ghostAbyssal.userData.foot.visible = false; }
+  ghostTide.visible = !!(rv && rv.rival === 'tidewright' && !s.partnerships.some(p => p.rival === 'tidewright'));
+  if (ghostTide.visible) { placeVessel(ghostTide, RIVAL_SPOT.tidewright.extra[0], RIVAL_SPOT.tidewright.extra[1], 0.3 + hash('tidewright9') * 5); ghostTide.userData.rod.visible = ghostTide.userData.foot.visible = false; }
+  // the bench: each share stack shows what it would become, glass discs for gains, faded discs for losses
+  for (const r of s.rivals) if (pedestals[r.id]) { const f = pv && pv.final.rivals.find(x => x.id === r.id); P.setShare(pedestals[r.id].userData.stack, r.share, f ? f.share : null); }
+  P.setShare(ourStack, s.playerShare, pv ? pv.final.playerShare : null);
 }
 
 function placeGliders(o, v) {
@@ -431,6 +570,7 @@ function railSync(t = null) {
   const rw = t ? t.runway : runway(s);
   const x0 = P.railX(turn);
   carriage.position.set(x0, BASE_Y + 0.016, RAIL_Z);
+  P.setCoins(carriage.userData.stack, t && t.cash != null ? t.cash : s.company.cash);
   P.setRunway(runwayRod, x0 + 0.03, P.railX(Math.min(36.45, turn + rw)));
   runwayRod.position.set(0, BASE_Y + 0.022, RAIL_Z);
 }
@@ -456,8 +596,8 @@ function setGauges() {
       P.setGauge(g, { bar: c.needs[0].min, ours: proj ? p2.tidewatchHalde18 : modelAccuracy(s, 'tidewatch', 'halde'), theirs: offers.length ? (p2.haldeOffers[0] ?? offers[0]) : null, tlo: offers.length > 1 ? Math.min(...offers) : null, thi: offers.length > 1 ? Math.max(...offers) : null });
     } else {
       g.position.set(P.railX(c.deadline) + 0.07, BASE_Y, CLIENT_Z - 0.02);
-      const n = c.needs.find(x => x.model);
-      P.setGauge(g, { bar: n.min, ours: modelAccuracy(s, n.model) });
+      const n = c.needs.find(x => x.data) || c.needs.find(x => x.model);
+      P.setGauge(g, { bar: n.min, ours: n.data ? s.regions.find(r => r.id === c.region).coverage[n.data] : modelAccuracy(s, n.model) });
     }
   }
 }
@@ -474,7 +614,7 @@ function updateProjection() {
   relief.U.uFlow.value.y = 0; relief.U.uFlow.value.z = 0;
   const vw = s.contracts.find(c => c.id === 'vesper-wind');
   if (vw && vw.status === 'bidding') { layers.footprint = true; P4.w = opt ? 1.0 : 0.6; }
-  if (opt && scenario === 'live' && s.turn <= 17) {
+  if (opt && scenario === 'live' && vw && vw.status === 'bidding') {
     const pv = previewFor(s.decided ? null : opt);
     if (opt === 'A' || opt === 'C') {
       const M2 = carveMasks(T, carveSpec(pv.final));
@@ -486,7 +626,7 @@ function updateProjection() {
     }
     if (opt === 'B') {
       const n = GW * GH; const hatch = new Float32Array(n); const st = carved.surf.st;
-      for (let k = 0; k < n; k++) { const r = T.REG[k]; if (r === 3 || r === 1 || r === 2) hatch[k] = (st[k * 4 + 2] / 255) * (r === 3 ? 1 : 0.4); }
+      for (let k = 0; k < n; k++) if (T.REG[k] === REGION_IDS.vesper) hatch[k] = st[k * 4 + 2] / 255;   // the retrain re-cuts the Banks only
       layers.hatch = hatch; P4.y = 1;
       relief.U.uHatchSp.value = toolSpacing(bedrockUnits(game.preview('B', 0).final));
     }
@@ -501,15 +641,15 @@ const objTop = (o, dy = 0.03) => V(o.position.x, o.position.y + dy, o.position.z
 const cap = (id) => id.charAt(0).toUpperCase() + id.slice(1);
 function updateLabels() {
   labels.clear('');
-  ghostAbyssal.visible = false;
-  if (NOTEXT) { const s0 = S(); const o0 = activeOpt(); const p0 = o0 && scenario === 'live' && !s0.decided ? previewFor(o0) : (s0.decided && app.mode === 'committed' && scenario === 'live' && s0.turn <= 17 ? previewFor(null) : null); if (p0 && p0.rivalEv[0] && p0.rivalEv[0].rival === 'abyssal' && !s0.rivals.find(r => r.id === 'abyssal').movedOnHalde) { ghostAbyssal.visible = true; placeVessel(ghostAbyssal, RIVAL_SPOT.abyssal.halde[0], RIVAL_SPOT.abyssal.halde[1], 0.3 + hash('abyssal1') * 5); ghostAbyssal.userData.rod.visible = false; ghostAbyssal.userData.foot.visible = false; } return; }
+  if (NOTEXT) return;
   const s = S();
   const opt = activeOpt();
   const live = scenario === 'live';
-  const pv = opt && live && !s.decided ? previewFor(opt) : (s.decided && app.mode === 'committed' && live && s.turn <= 17 ? previewFor(null) : null);
+  const cs = consequenceState(); const pv = cs && cs.pv;
   const ov = app.view === 'overview';
   // the company
-  lab('co', V(nameplate.position.x + 0.14, BASE_Y + 0.01, nameplate.position.z), `<b>${s.company.name}</b><span class="sub">${s.company.tierName}, tier ${s.company.tier} of 5 · reputation ${s.company.reputation}</span>`, { pri: 9, cls: 'co', valign: 'middle', dx: 4 });
+  const co = R && R.pre && app.resolveT < 0.93 ? R.pre : s.company;
+  lab('co', V(nameplate.position.x + 0.14, BASE_Y + 0.01, nameplate.position.z), `<b>${s.company.name}</b><span class="sub">${co.tierName}, tier ${co.tier} of 5 · reputation ${co.reputation}</span>`, { pri: 9, cls: 'co', valign: 'middle', dx: 4 });
   // money and time on the rail
   const rw = runway(s);
   if (app.mode !== 'resolving') lab('cash', V(carriage.position.x, BASE_Y + 0.02, RAIL_Z + 0.04), `<span class="num">${fmtM(s.company.cash)}</span><span class="sub">month ${s.turn} of ${s.seasonLength}</span>`, { pri: 10, cls: 'cash', align: s.turn <= 5 ? 'left' : 'center', dx: s.turn <= 5 ? -14 : 0, dy: s.turn <= 5 ? -26 : 8, valign: s.turn <= 5 ? 'bottom' : 'top' });
@@ -519,39 +659,60 @@ function updateLabels() {
     if (!(c.status === 'bidding' || c.status === 'open') || !c.deadline) continue;
     const o = clientModels.get(c.id); if (!o || !o.visible) continue;
     const ours = c.bidders.includes('player');
-    const pay = c.payout * (c.partner ? 0.75 : 1);
+    const share = c.id === 'vesper-wind' ? (c.partner ? shareOf(s, null) : (cs && cs.opt && !s.decided ? shareOf(s, cs.opt) : 0)) : 0;
+    const pay = c.payout * (1 - share);
+    const need = c.needs.find(n => n.data); const have = need ? s.regions.find(r => r.id === c.region).coverage[need.data] : null;
+    const short = need && have < need.min;
     const gg = gauges.get(c.id); const top = gg && gg.visible ? V(gg.position.x, BASE_Y + 0.37, gg.position.z) : V(o.position.x - 0.02, BASE_Y + 0.09, o.position.z);
-    lab(`ct-${c.id}`, top, `<b>${c.name.replace(' Offshore Wind Siting', ' wind siting')}</b><span class="sub">${fmtM(pay)} · judged month ${c.deadline}${c.needs.map(n => n.model ? ` · ${cap(n.model)} ${pct(n.min)}` : ` · ${DOMAIN_LABEL[n.data].toLowerCase()} ${pct(n.min)}`).join('')}${ours ? '' : ' · not bid'}</span>`, { pri: c.id === 'vesper-wind' ? 8.6 : 7, align: gg && gg.visible ? 'center' : 'right', valign: 'bottom', dy: -4, cls: ours ? '' : 'quiet' });
+    lab(`ct-${c.id}`, top, `<b>${c.name.replace(' Offshore Wind Siting', ' wind siting')}</b><span class="sub">${share ? `${fmtM(c.payout)} less ${pct(share)} to Tidewright: ${fmtM(pay)}` : fmtM(pay)} · judged month ${c.deadline}${c.needs.map(n => n.model ? ` · ${cap(n.model)} ${pct(n.min)}` : ` · ${DOMAIN_LABEL[n.data].toLowerCase()} ${pct(n.min)}`).join('')}${ours ? '' : ' · not bid'}</span>${short ? `<span class="sub short">can't bid yet: ${DOMAIN_LABEL[need.data].toLowerCase()} ${pct(have)} known</span>` : ''}`, { pri: c.id === 'vesper-wind' ? 9.1 : short ? 7.2 : 7, pin: true, align: gg && gg.visible ? 'center' : 'right', valign: 'bottom', dy: -4, cls: ours ? '' : 'quiet' });
   }
   const gv = gauges.get('vesper-wind');
   if (gv && gv.visible && !pv) {
     const gy = (v) => V(gv.position.x - 0.014, BASE_Y + P.gaugeY(v), gv.position.z);
     const base = live ? previewFor(null) : null;
-    lab('g-ours', gy(modelAccuracy(s, 'bedrock')), `<span class="cob">Bedrock ${pct(modelAccuracy(s, 'bedrock'))} today</span>`, { pri: 9, valign: 'middle', align: 'right', dx: -8 });
-    if (base && base.theirs) lab('g-theirs', gy(base.theirs), `Abyssal ≈${pct(base.theirs)} by month ${base.deadline}`, { pri: 8.2, valign: 'middle', align: 'right', dx: -8 });
-    lab('g-bar', gy(0.8), `80% to qualify`, { pri: 7.6, valign: 'middle', align: 'right', dx: -8, cls: 'quiet' });
+    lab('g-ours', gy(modelAccuracy(s, 'bedrock')), `<span class="cob">Bedrock ${pct(modelAccuracy(s, 'bedrock'))} today</span>`, { pri: 9, pin: true, valign: 'middle', align: 'right', dx: -8 });
+    if (base && base.theirs) lab('g-theirs', gy(base.theirs), `Abyssal ≈${pct(base.theirs)} by month ${base.deadline}`, { pri: 8.2, pin: true, valign: 'middle', align: 'right', dx: -8 });
+    const need = s.contracts.find(c => c.id === 'vesper-wind').needs.find(n => n.model === 'bedrock');
+    lab('g-bar', gy(need.min), `${pct(need.min)} to qualify`, { pri: 7.6, pin: true, valign: 'middle', align: 'right', dx: -8, cls: 'quiet' });
   }
-  if (pv) previewLabels(opt || s.decided, pv, s);
+  if (pv) previewLabels(cs.opt, pv, s);
   // what happened last month, where it happened
   app.notes.forEach((n, i) => lab(`note${i}`, n.pos, n.html, { pri: 7.4 - i * 0.1, cls: `note ${n.cls || ''}`, valign: 'bottom', dy: -8, align: 'center' }));
   // states
   const kw = s.fleet.find(v => v.id === 'kittiwake');
-  if (kw && kw.status === 'maintenance' && (app.hover === 'fleet:kittiwake' || (app.forceStates && app.forceStates.kittiwake))) lab('kw', objTop(tokens.get('kittiwake'), 0.02), `<b>Kittiwake</b> · in maintenance<span class="sub">cannot sail this month · ready month ${s.turn + (kw.maintenanceLeft || 0)}</span>`, { pri: 9.5, cls: 'state off', dx: 14, valign: 'middle' });
-  if (lid.visible && (app.hover === 'lid' || (app.forceStates && app.forceStates.lid))) lab('lid', V(lid.position.x, 0.02, lid.position.z), `<b>Ember Ridge</b> · locked<span class="sub">opens at tier 3: reputation 70 and the Vesper siting won</span>`, { pri: 9.5, cls: 'state lock', align: 'center', valign: 'bottom' });
+  if (kw && kw.status === 'maintenance' && tokens.get('kittiwake') && ov) lab('kw', objTop(tokens.get('kittiwake'), 0.02), `<b>Kittiwake</b> · on the slip<span class="sub">in maintenance, cannot sail · ready month ${s.turn + (kw.maintenanceLeft || 0)}</span>`, { pri: app.hover === 'fleet:kittiwake' ? 9.5 : 6.6, cls: 'state off', dx: 30, valign: 'middle' });
+  if (lid.visible && !(pv && pv.events.some(e => e.kind === 'progress')) && (ov || app.hover === 'lid')) lab('lid', V(lid.position.x, 0.02, lid.position.z), `<b>Ember Ridge</b> · locked<span class="sub">opens at tier 3${RULES.tier3Rep != null ? `: reputation ${RULES.tier3Rep}` : ''} and the Vesper siting won</span>`, { pri: app.hover === 'lid' ? 9.5 : 6.9, cls: 'state lock', align: 'center', valign: 'bottom' });
+  if (app.hover === 'insufficient') {
+    const c = s.contracts.find(x => x.id === app.hoverContract); const n = c && c.needs.find(x => x.data);
+    if (c && n) { const have = s.regions.find(r => r.id === c.region).coverage[n.data]; const base = live ? previewFor(null) : null; const later = base && n.data === 'bathymetry' && c.region === 'corran' ? base.end.corranBathy : null; const o = clientModels.get(c.id);
+      lab('insuf', V(o.position.x, BASE_Y + 0.16, o.position.z), `<b>${c.name} · can't bid yet</b><span class="sub">needs ${DOMAIN_LABEL[n.data].toLowerCase()} ${pct(n.min)} of ${s.regions.find(r => r.id === c.region).name} · you know ${pct(have)}${later != null ? ` · ${pct(later)} by month ${base.end.turn} on current plans` : ''}</span>`, { pri: 9.6, pin: true, cls: 'state short', align: 'center', valign: 'bottom' }); }
+  }
   if (app.hover && app.hover.startsWith('fleet:')) {
     const id = app.hover.slice(6); const o = tokens.get(id); const v = s.fleet.find(x => x.id === id);
     if (o && v && !(id === 'kittiwake' && v.status === 'maintenance')) lab('hov', objTop(o.userData.gliders ? o.userData.gliders[3] : o, 0.02), `<b>${v.name}</b><span class="sub">${fleetLine(s, id)}</span>`, { pri: 9.4, dx: 14, valign: 'middle' });
   }
+  if (app.held && ['A', 'B', 'C'].includes(app.hover) && app.hover !== app.held) {
+    const o = game.decision.options.find(x => x.id === app.hover); const anchor = app.hover === 'C' ? V(coreTray.position.x, BASE_Y + 0.09, coreTray.position.z) : app.hover === 'A' ? objTop(glassPetrel, 0.05) : V(rackX(9.5), FLOOR + 0.85, RACK.z + 0.55);
+    lab('hov', anchor, `<b>${o.short}</b><span class="sub">another proposal · Esc puts the one in hand back first</span>`, { pri: 9.4, cls: 'prop', align: 'center', valign: 'bottom' });
+  }
   if (app.hover === 'rival' && app.hoverPoint) lab('hov', V(app.hoverPoint.x, app.hoverPoint.y + 0.03, app.hoverPoint.z), `<b>${app.hoverRival}</b>`, { pri: 9.4, dx: 12, valign: 'middle' });
   // the proposals, named where they lie
-  if (isDecisionTurn() && !s.decided && app.mode === 'plan' && !opt && ov) {
+  const looking = ov || app.view === 'custom';
+  if (isDecisionTurn() && !s.decided && app.mode === 'plan' && !opt && looking) {
+    const vt = tp(1.0, 0.345);
+    lab('ask', V(vt.x, 0.02, vt.z), `<b>${game.decision.title}</b><span class="sub">three proposals are on the table · pick one up to see what it does</span>`, { pri: 9.7, pin: true, cls: 'ask', align: 'center', valign: 'bottom' });
     lab('hint-a', objTop(glassPetrel, 0.045), `<b>Divert Petrel</b><span class="sub">proposal · pick her up</span>`, { pri: 8.8, cls: 'prop', align: 'center', valign: 'bottom' });
     lab('hint-b', V(rackX(9.5), FLOOR + 0.85, RACK.z + 0.55), `<b>Lease ${game.decision.options.find(o => o.id === 'B').actions.find(a => a.type === 'lease').units} units</b><span class="sub">proposal</span>`, { pri: 8.1, cls: 'prop', align: 'center', valign: 'middle' });
     lab('hint-c', V(coreTray.position.x, BASE_Y + 0.05, coreTray.position.z), `<b>Trade with Tidewright</b><span class="sub">proposal</span>`, { pri: 8.3, cls: 'prop', align: 'center', valign: 'bottom', dy: -16 });
   }
-  if (live && (app.mode === 'committed' || app.mode === 'resolved')) {
-    lab('hold', V(P.railX(30), BASE_Y + 0.02, RAIL_Z + 0.05), app.mode === 'committed' ? `hold Space, or press and hold the carriage, to let the month pass · Backspace takes it back` : `hold Space to let the next month pass`, { pri: 7.4, cls: 'hint', align: 'center', dy: 6 });
-  }
+  const at = V(P.railX(s.turn) - 0.02, BASE_Y + 0.02, RAIL_Z + 0.04);
+  if (live && app.mode === 'committed') {
+    const o = game.decision.options.find(x => x.id === s.decided);
+    lab('done', at, `<b>Committed: ${o ? o.short : s.decided}</b><span class="sub">hold Space or the carriage to let the month pass · Backspace takes it back</span>`, { pri: 9.65, pin: true, cls: 'done', align: 'left', dx: -150, dy: 66 });
+  } else if (live && app.mode === 'resolved') lab('hold', V(P.railX(30), BASE_Y + 0.02, RAIL_Z + 0.05), `hold Space, or the carriage, to let the next month pass`, { pri: 7.4, cls: 'hint', align: 'center', dy: 64 });
+  else if (canChoose() && !app.held) lab('hold', V(P.railX(30), BASE_Y + 0.02, RAIL_Z + 0.05), `choose for Vesper first · hover or Tab to look, click or Enter to pick up, set it down to commit`, { pri: 7.4, cls: 'hint', align: 'center', dy: 64 });
+  else if (app.held) lab('hold', V(P.railX(30), BASE_Y + 0.02, RAIL_Z + 0.05), app.held === 'A' ? `in hand · carry her to the Banks and let go, or Enter, to commit · Esc puts her back` : `in hand · click it again or Enter to commit · Esc puts it back`, { pri: 7.4, cls: 'hint', align: 'center', dy: 64 });
+  if (app.flash) lab('flash', at, app.flash.html, { pri: 9.9, pin: true, cls: 'flash', align: 'left', dx: -150, dy: app.mode === 'committed' ? 112 : 66 });
   viewLabels(s);
 }
 function fleetLine(s, id) {
@@ -569,44 +730,48 @@ function previewLabels(opt, pv, s) {
     const band = pv.bedrockHi - pv.bedrockLo > 0.004 ? `${pct(pv.bedrockLo)} to ${pct(pv.bedrockHi)}` : pct(pv.bedrock17);
     const w = (e) => e && e.severity === 'good';
     const verdict = w(pv.vesperEv) && w(pv.vesperLo) && w(pv.vesperHi) ? 'wins in every case' : (!w(pv.vesperEv) && !w(pv.vesperLo) && !w(pv.vesperHi) ? 'loses in every case' : (w(pv.vesperEv) ? 'wins if Abyssal stays low' : 'wins only with luck'));
-    lab('g-ours', gy(pv.bedrock17), `<span class="cob"><b>Bedrock ${band}</b> at month ${pv.deadline}</span><span class="sub">${verdict}</span>`, { pri: 9.4, valign: 'middle', align: 'right', dx: -8 });
-    if (pv.theirs) lab('g-theirs', gy(pv.theirs), `Abyssal ${pct(Math.min(pv.theirsLo || pv.theirs, pv.theirsHi || pv.theirs))} to ${pct(Math.max(pv.theirsLo || pv.theirs, pv.theirsHi || pv.theirs))}`, { pri: 9.2, valign: 'middle', align: 'right', dx: -8 });
+    lab('g-ours', gy(pv.bedrock17), `<span class="cob"><b>Bedrock ${band}</b> at month ${pv.deadline}</span><span class="sub">${verdict}</span>`, { pri: 9.4, pin: true, valign: 'middle', align: 'right', dx: -8 });
+    const need = s.contracts.find(c => c.id === 'vesper-wind').needs.find(n => n.model === 'bedrock');
+    lab('g-bar', V(gv.position.x + 0.03, BASE_Y + P.gaugeY(need.min), gv.position.z), `bar ${pct(need.min)}`, { pri: 8.9, pin: true, valign: 'middle', align: 'left', dx: 8, cls: 'quiet' });
+    if (pv.theirs) lab('g-theirs', gy(pv.theirs), `Abyssal ${pct(Math.min(pv.theirsLo || pv.theirs, pv.theirsHi || pv.theirs))} to ${pct(Math.max(pv.theirsLo || pv.theirs, pv.theirsHi || pv.theirs))}`, { pri: 9.2, pin: true, valign: 'middle', align: 'right', dx: -8 });
   }
   // cash and runway where the look-ahead ends
   const end = pv.end;
-  lab('pcash', V(P.railX(end.turn), BASE_Y + 0.02, RAIL_Z + 0.04), `<span class="num ${end.cash < s.company.cash ? 'down' : 'up'}">${fmtM(end.cash)}</span><span class="sub">by month ${end.turn}${pv.minRunway < runway(s) - 0.05 ? ` · runway down to ${pv.minRunway.toFixed(1)}` : ` · runway ${end.runway.toFixed(1)}`}</span>`, { pri: 9.3, align: 'center', dy: 8, cls: 'cash proj' });
+  lab('pcash', V(P.railX(end.turn), BASE_Y + 0.02, RAIL_Z + 0.04), `<span class="num ${end.cash < s.company.cash ? 'down' : 'up'}">${fmtM(end.cash)}</span><span class="sub">by month ${end.turn}${pv.minRunway < runway(s) - 0.05 ? ` · runway down to ${pv.minRunway.toFixed(1)}` : ` · runway ${end.runway.toFixed(1)}`}</span>`, { pri: 9.3, pin: true, align: 'center', dy: 8, cls: 'cash proj' });
   // knowledge on the Banks
-  const vNow = s.regions.find(r => r.id === 'vesper').coverage.seabed, vEnd = pv.final.regions.find(r => r.id === 'vesper').coverage.seabed;
+  const vNow = s.decided && app.before && isDecisionTurn() ? app.before.vesper : s.regions.find(r => r.id === 'vesper').coverage.seabed, vEnd = pv.final.regions.find(r => r.id === 'vesper').coverage.seabed;
   const vc = tp(1.03, 0.42);
-  lab('pknow', V(vc.x, 0.01, vc.z), vEnd > vNow + 0.005 ? `<b>Vesper seabed measured ${pct(vNow)} → ${pct(vEnd)}</b>${opt === 'C' ? '<span class="sub">their cores, lit green</span>' : '<span class="sub">new lines, lit blue</span>'}` : `<b>Vesper seabed stays ${pct(vNow)} measured</b><span class="sub">a finer cut over the same guess</span>`, { pri: 8.8, cls: 'proj', align: 'center' });
+  lab('pknow', V(vc.x, 0.01, vc.z), vEnd > vNow + 0.005 ? `<b>Vesper seabed measured ${pct(vNow)} → ${pct(vEnd)}</b>${opt === 'C' ? '<span class="sub">their cores, lit green · Tidewright gets your Halde currents</span>' : '<span class="sub">new survey lines, lit blue</span>'}` : `<b>Vesper seabed stays ${pct(vNow)} measured</b><span class="sub">a finer cut over the same guess</span>`, { pri: 8.8, cls: 'proj', align: 'center' });
   // the shipping renewal at 18
   if (pv.haldeEv) {
-    const g = gauges.get('halde-shipping'); const at = g && g.visible ? V(g.position.x + 0.014, BASE_Y + P.gaugeY(pv.tidewatchHalde18), g.position.z) : V(P.railX(18), BASE_Y + 0.12, CLIENT_Z);
+    const at = V(P.railX(pv.renewal) + 0.27, BASE_Y + 0.02, RAIL_Z + 0.04);
     const sev = pv.haldeEv.severity;
-    lab('phalde', at, `<b>${sev === 'good' ? 'Shipping renewal holds' : sev === 'warn' ? `Renewal at ${pv.renewal}, undercut` : 'Shipping renewal lost'}</b><span class="sub">Tidewatch in Halde ${pct(pv.tidewatchHalde18)} at month ${pv.renewal}${sev === 'bad' ? ' · Abyssal offers more' : ''}</span>`, { pri: 9.0, valign: 'middle', dx: 10, cls: sev === 'good' ? '' : 'warn' });
+    const fr = pv.frames.find(f => f.turn === pv.renewal), fp = pv.frames.find(f => f.turn === pv.renewal - 1);
+    const drop = fr && fp ? fr.net - fp.net : 0;
+    lab('phalde', at, `<b>${sev === 'good' ? 'Shipping renewal holds' : sev === 'warn' ? `Renewal at ${pv.renewal}, undercut` : `Shipping renewal lost at month ${pv.renewal}`}</b><span class="sub">Tidewatch in Halde ${pct(pv.tidewatchHalde18)}${sev !== 'good' && drop < -0.005 ? ` · ${drop.toFixed(2).replace('-', '−')}M a month from then` : ''}</span>`, { pri: 9.0, pin: sev !== 'good', valign: 'top', dy: 8, cls: sev === 'good' ? '' : 'warn' });
   }
   // what rivals do about it
   const rv = pv.rivalEv[0];
-  if (rv && rv.rival === 'abyssal' && !S().rivals.find(r => r.id === 'abyssal').movedOnHalde) { ghostAbyssal.visible = true; placeVessel(ghostAbyssal, RIVAL_SPOT.abyssal.halde[0], RIVAL_SPOT.abyssal.halde[1], 0.3 + hash('abyssal1') * 5); ghostAbyssal.userData.rod.visible = false; ghostAbyssal.userData.foot.visible = false; }
   if (rv) {
     const at = rv.rival === 'abyssal' ? tp(...RIVAL_SPOT.abyssal.halde, 0.04) : tp(...RIVAL_SPOT.tidewright.extra, 0.04);
-    lab('prival', at, rv.rival === 'abyssal' ? '<b>Abyssal moves into Halde Strait</b><span class="sub">while Petrel is away</span>' : '<b>Tidewright sells Halde forecasts</b><span class="sub">built partly on your data</span>', { pri: 8.7, cls: 'riv', align: 'center', valign: 'bottom', dy: rv.rival === 'abyssal' ? -50 : -16 });
+    const [h1, ...rest] = rv.text.split('. ');
+    lab('prival', at, `<b>${h1.replace(/\.$/, '')}</b>${rest.length ? `<span class="sub">${rest.join('. ')}</span>` : ''}`, { pri: 8.7, cls: 'riv', align: 'center', valign: 'bottom', dy: rv.rival === 'abyssal' ? -50 : -16 });
   }
   if (opt === 'B') {
     const blk = game.decision.options.find(o => o.id === 'B').actions.find(a => a.type === 'lease');
-    lab('pb', V(rackX(9.5), FLOOR + 0.85, RACK.z + 0.55), `<b>${blk.units} leased units for ${blk.turns} months</b><span class="sub">${(blk.costPerTurn * blk.turns).toFixed(2)}M · the spot price rises as you buy</span>`, { pri: 8.7, align: 'center', valign: 'middle', cls: 'proj' });
+    lab('pb', V(rackX(9.5), FLOOR + 0.85, RACK.z + 0.55), `<b>${blk.units} leased units for ${blk.turns} months</b><span class="sub">${(blk.costPerTurn * blk.turns).toFixed(2)}M · spot ${(s.gpu.spot * 1000).toFixed(1)}k → ${(pv.frames[0].spot * 1000).toFixed(1)}k a unit as you buy</span>`, { pri: 8.7, align: 'center', valign: 'middle', cls: 'proj' });
   }
   const prog = pv.events.find(e => e.kind === 'progress');
-  if (prog && lid.visible) lab('pprog', V(lid.position.x, 0.03, lid.position.z), `<b>Tier 3 at month ${prog.turn + 1}</b><span class="sub">Ember Ridge opens</span>`, { pri: 8.4, cls: 'proj', align: 'center', valign: 'bottom' });
+  if (prog && lid.visible) lab('pprog', V(lid.position.x, 0.03, lid.position.z), `<b>Tier 3 at month ${prog.turn}</b><span class="sub">Ember Ridge opens</span>`, { pri: 8.4, cls: 'proj', align: 'center', valign: 'bottom' });
 }
 
 // ---------------- views: walking round the room ----------------
 const VIEWS = {
-  overview: { pos: [0.05, 2.15, 4.25], at: [0.0, -0.32, -0.2], fov: 32 },
+  overview: { pos: [0.0, 2.5, 3.85], at: [0.0, -0.42, 0.14], fov: 34 },
   fleet: { pos: [0.0, 3.3, 2.1], at: [0.0, -0.22, -0.08], fov: 36 },
-  compute: { pos: [0.0, 1.0, -0.2], at: [0.0, 0.02, RACK.z], fov: 56 },
+  compute: { pos: [0.0, 3.3, 0.1], at: [0.0, -0.45, RACK.z + 0.18], fov: 50 },
   contracts: { pos: [0.55, 0.42, 2.25], at: [0.2, BASE_Y + 0.1, 1.1], fov: 36 },
-  rivals: { pos: [0.05, 1.05, 0.55], at: [0.0, -0.1, PED_Z], fov: 40 },
+  rivals: { pos: [0.0, 1.55, -0.2], at: [0.0, 0.0, PED_Z - 0.03], fov: 46 },
   models: { pos: [1.15, 0.95, 2.7], at: [0.05, 1.05, -0.2], fov: 46 },
   money: { pos: [-1.0, 0.32, 2.55], at: [-0.2, BASE_Y - 0.02, 1.25], fov: 32 },
   progression: { pos: [-0.7, 0.8, 2.5], at: [-1.2, -0.12, 0.85], fov: 34 },
@@ -630,13 +795,13 @@ function regionView(id) {
 function viewLabels(s) {
   if (app.view === 'compute') {
     const units = gpuUnits(s); const c = costsPerTurn(s); const lease = s.gpu.leased + s.gpu.blocks.reduce((a, b) => a + b.units, 0);
-    lab('cmp', V(rackX(3.5), FLOOR + RACK.h + 0.14, RACK.z + 0.5), `<b>Compute · ${units} units</b><span class="sub">${s.gpu.training} training · ${s.gpu.inference} serving · ${units - s.gpu.training - s.gpu.inference} idle</span>`, { pri: 9, align: 'center', valign: 'bottom' });
-    lab('cmp1', V(rackX(2.5), FLOOR + 0.12, RACK.z + 0.55), `${s.gpu.owned} owned`, { pri: 8, align: 'center' });
-    if (lease) lab('cmp1b', V(rackX(6.5), FLOOR + 0.12, RACK.z + 0.55), `${lease} leased`, { pri: 8, align: 'center' });
+    lab('cmp', V(rackX(3.5), FLOOR + RACK.h + 0.3, RACK.z - 0.3), `<b>Compute · ${units} units</b><span class="sub">${s.gpu.training} training · ${s.gpu.inference} serving · ${units - s.gpu.training - s.gpu.inference} idle</span>`, { pri: 9, align: 'center', valign: 'bottom' });
+    lab('cmp1', V(rackX(2.5), FLOOR + RACK.h + 0.01, RACK.z + 0.08), `${s.gpu.owned} owned`, { pri: 8, align: 'center', valign: 'middle' });
+    if (lease) lab('cmp1b', V(rackX(6.5), FLOOR + RACK.h + 0.01, RACK.z + 0.08), `${lease} leased`, { pri: 8, align: 'center', valign: 'middle' });
     const sh = s.gpu.spotHistory; const rise = sh[sh.length - 1] / sh[Math.max(0, sh.length - 4)] - 1;
-    lab('cmp2', V(rackX(5.5), FLOOR + RACK.h + 0.14, RACK.z + 0.5), `<b>spot ${(s.gpu.spot * 1000).toFixed(1)}k a unit a month</b><span class="sub">${rise >= 0 ? 'up' : 'down'} ${pct(Math.abs(rise))} in three months · compute costs ${c.gpu.toFixed(2)}M a month</span>`, { pri: 8, align: 'center', valign: 'bottom' });
+    lab('cmp2', V(rackX(6.5), FLOOR + RACK.h + 0.3, RACK.z - 0.3), `<b>spot ${(s.gpu.spot * 1000).toFixed(1)}k a unit a month</b><span class="sub">${rise >= 0 ? 'up' : 'down'} ${pct(Math.abs(rise))} in three months · compute costs ${c.gpu.toFixed(2)}M a month</span>`, { pri: 8, align: 'center', valign: 'bottom' });
     const empty = bays.filter(b => !b.rack).length;
-    if (empty) lab('cmp3', V(rackX(9.5), FLOOR + 0.12, RACK.z + 0.55), `${empty} empty bays<span class="sub">a ${s.gpu.clusterUnits}-unit cluster costs ${s.gpu.clusterPrice.toFixed(2)}M, 2 months to install</span>`, { pri: 7.5, align: 'center' });
+    if (empty) lab('cmp3', V(rackX(9.5), FLOOR + RACK.h + 0.01, RACK.z + 0.08), `${empty} empty bays<span class="sub">a ${s.gpu.clusterUnits}-unit cluster costs ${s.gpu.clusterPrice.toFixed(2)}M${RULES.installMonths != null ? `, ${RULES.installMonths} months to install` : ''}</span>`, { pri: 7.5, align: 'center', valign: 'middle' });
   }
   if (app.view === 'contracts' || app.view === 'money') {
     for (const c of s.contracts) {
@@ -671,7 +836,7 @@ function viewLabels(s) {
     }
   }
   if (app.view === 'progression') {
-    lab('pg', V(lid.position.x, 0.03, lid.position.z), lid.visible ? `<b>Ember Ridge</b> · locked<span class="sub">tier 3 needs reputation 70 (now ${s.company.reputation}) and the Vesper siting won</span>` : `<b>Ember Ridge</b> · open`, { pri: 8, align: 'center', valign: 'bottom' });
+    lab('pg', V(lid.position.x, 0.03, lid.position.z), lid.visible ? `<b>Ember Ridge</b> · locked<span class="sub">tier 3 needs ${RULES.tier3Rep != null ? `reputation ${RULES.tier3Rep} (now ${s.company.reputation})` : `more reputation (now ${s.company.reputation})`} and the Vesper siting won</span>` : `<b>Ember Ridge</b> · open`, { pri: 8, align: 'center', valign: 'bottom' });
   }
   if (app.view === 'data' && regionFocus) {
     const r = s.regions.find(x => x.id === regionFocus); if (!r) return;
@@ -690,10 +855,16 @@ function pickables() {
   if (isDecisionTurn() && !S().decided && app.mode === 'plan') { add(glassPetrel, 'A'); glassRacks.forEach(g => add(g, 'B')); add(coreTray, 'C'); }
   for (const [id, o] of tokens) { if (o.userData.gliders) o.userData.gliders.forEach(g => add(g, `fleet:${id}`)); else add(o, `fleet:${id}`); }
   add(lid, 'lid'); add(carriage, 'carriage'); add(runwayRod, 'money'); add(rail, 'money');
-  bays.forEach(b => b.rack && add(b.rack, 'compute')); for (const [, o] of clientModels) add(o, 'contracts'); for (const [, g] of gauges) add(g, 'contracts');
+  bays.forEach(b => b.rack && add(b.rack, 'compute')); for (const [, o] of clientModels) add(o, o.userData.short ? 'insufficient' : 'contracts'); for (const [, g] of gauges) add(g, 'contracts');
   Object.values(pedestals).forEach(p => add(p, 'rivals')); for (const id in rivalPool) rivalPool[id].forEach(o => add(o, `rival:${id}`));
   add(nameplate, 'progression'); add(ourStack, 'rivals'); add(projBar, 'models'); add(gantry, 'models');
   return list;
+}
+function regionAtMap(mx, my) {
+  const i = Math.max(0, Math.min(GW - 1, Math.floor(mx / 1.6 * GW))), j = Math.max(0, Math.min(GH - 1, Math.floor(my * GH))); const reg = T.REG[j * GW + i];
+  let name = Object.keys(REGION_IDS).find(k => REGION_IDS[k] === reg);
+  for (const id in PATCH_AT) { const [x, y, r] = PATCH_AT[id]; if (Math.hypot(mx - x, my - y) < r && S().regions.some(qq => qq.id === id)) name = id; }
+  return S().regions.some(qq => qq.id === name) ? name : null;
 }
 function hit(cx, cy) {
   mouse.set(cx / innerWidth * 2 - 1, -(cy / innerHeight) * 2 + 1);
@@ -708,36 +879,60 @@ function hit(cx, cy) {
   const rh = ray.intersectObject(relief.mesh, false)[0];
   if (rh) {
     const [mx, my] = tableToMap(rh.point.x, rh.point.z);
-    const i = Math.max(0, Math.min(GW - 1, Math.floor(mx / 1.6 * GW))), j = Math.max(0, Math.min(GH - 1, Math.floor(my * GH))); const reg = T.REG[j * GW + i];
-    let name = Object.keys(REGION_IDS).find(k => REGION_IDS[k] === reg);
-    for (const id in PATCH_AT) { const [x, y, r] = PATCH_AT[id]; if (Math.hypot(mx - x, my - y) < r && S().regions.some(qq => qq.id === id)) name = id; }
-    if (!S().regions.some(qq => qq.id === name)) name = null;
-    return { id: 'region', region: name, point: rh.point };
+    return { id: 'region', region: regionAtMap(mx, my), point: rh.point };
   }
   return null;
 }
 let downAt = null, dragCam = null;
+// Petrel's route from her Halde survey to the Banks: while she is in hand she rides it under the cursor
+const ROUTE_A = routePath(SPOT.petrel.halde, SPOT.petrel.vesper, 0.05);
+function reliefAt(cx, cy) {
+  mouse.set(cx / innerWidth * 2 - 1, -(cy / innerHeight) * 2 + 1); ray.setFromCamera(mouse, camera);
+  const rh = ray.intersectObject(relief.mesh, false)[0]; if (!rh) return null;
+  const [mx, my] = tableToMap(rh.point.x, rh.point.z);
+  return { mx, my, region: regionAtMap(mx, my), point: rh.point };
+}
+function carryPetrel(cx, cy) {
+  const r = reliefAt(cx, cy); if (!r) return;
+  let best = 0, bd = 1e9; ROUTE_A.forEach((p, i) => { const d = Math.hypot(p[0] - r.mx, p[1] - r.my); if (d < bd) { bd = d; best = i; } });
+  app.carry = best / (ROUTE_A.length - 1);
+  app.overBanks = r.region === 'vesper' || app.carry > 0.86;
+  placeCarried();
+}
+function placeCarried() {
+  const pet = tokens.get('petrel'); if (!pet || app.carry == null) return;
+  const n = ROUTE_A.length - 1; const i = Math.round(app.carry * n);
+  const p = ROUTE_A[i], a = tp(...ROUTE_A[Math.max(0, i - 1)]), b = tp(...ROUTE_A[Math.min(n, i + 1)]);
+  placeVessel(pet, p[0], p[1], Math.atan2(-(b.z - a.z), b.x - a.x));
+  pet.userData.rod.visible = pet.userData.foot.visible = false;
+}
+const canChoose = () => isDecisionTurn() && !S().decided && app.mode === 'plan';
 canvas.addEventListener('pointermove', (ev) => {
   if (dragCam) { orbit((ev.clientX - dragCam.x) * 0.004, (ev.clientY - dragCam.y) * 0.003); dragCam.x = ev.clientX; dragCam.y = ev.clientY; return; }
   if (app.mode === 'resolving') return;
+  // pressing on Petrel (or her glass proposal) and moving picks her up
+  if (downAt && !app.held && downAt.h && (downAt.h.id === 'A' || downAt.h.id === 'fleet:petrel') && canChoose() && Math.hypot(ev.clientX - downAt.x, ev.clientY - downAt.y) > 6) { app.held = 'A'; app.preview = 'A'; syncWorld(); }
+  if (app.held === 'A') { carryPetrel(ev.clientX, ev.clientY); highlight(); updateLabels(); }
   const h = hit(ev.clientX, ev.clientY);
   let id = h ? (h.id === 'region' ? null : h.id) : null;
+  if (id === 'insufficient') app.hoverContract = h.obj.userData.contract;
   if (id && id.startsWith('rival:')) { app.hoverRival = S().rivals.find(r => r.id === id.slice(6)).name; app.hoverPoint = h.obj.position.clone(); id = 'rival'; }
   if (id !== app.hover) { app.hover = id; onHover(); }
-  const blocked = id === 'lid' || (id === 'fleet:kittiwake' && h.obj.userData.unavailable);
-  canvas.style.cursor = !h ? 'default' : blocked ? 'not-allowed' : (h.id === 'region' ? (h.region ? 'zoom-in' : 'default') : (app.held ? 'grabbing' : 'pointer'));
+  const blocked = id === 'lid' || (id === 'fleet:kittiwake' && h.obj.userData.unavailable) || id === 'insufficient';
+  canvas.style.cursor = app.held ? 'grabbing' : !h ? 'default' : blocked ? 'not-allowed' : (h.id === 'region' ? (h.region ? 'zoom-in' : 'default') : 'pointer');
 });
 canvas.addEventListener('pointerdown', (ev) => {
   if (ev.button === 2 || ev.button === 1) { dragCam = { x: ev.clientX, y: ev.clientY }; return; }
+  if (app.mode === 'resolving') { fastForward(); return; }
   downAt = { x: ev.clientX, y: ev.clientY, h: hit(ev.clientX, ev.clientY) };
-  if (downAt.h && downAt.h.id === 'carriage') startHold();
+  if (downAt.h && downAt.h.id === 'carriage') { if (canPass()) startHold(ev.timeStamp); else if (canChoose()) refuse(); }
 });
 addEventListener('pointerup', (ev) => {
   if (dragCam) { dragCam = null; return; }
-  if (holdStart) stopHold();
+  if (holdStart) stopHold(ev.timeStamp);
   if (!downAt) return; const d = downAt; downAt = null;
   const moved = Math.hypot(ev.clientX - d.x, ev.clientY - d.y) > 6;
-  onClick(d.h, hit(ev.clientX, ev.clientY), moved);
+  onClick(d.h, hit(ev.clientX, ev.clientY), moved, ev.clientX, ev.clientY);
 });
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 canvas.addEventListener('wheel', (ev) => { ev.preventDefault(); lean(ev.deltaY > 0 ? 1.1 : 0.9); }, { passive: false });
@@ -749,68 +944,107 @@ function onHover() {
   }
   highlight(); updateLabels(); dirty = true;
 }
-function onClick(dh, h, moved) {
+function release(note = null) {
+  app.held = null; app.preview = null; app.carry = null; app.overBanks = false;
+  syncWorld(); highlight(); if (note) flash(note);
+}
+function onClick(dh, h, moved, cx, cy) {
   if (app.mode === 'resolving') return;
   const id = dh && dh.id;
   if (app.held) {
-    const dropOnBanks = app.held === 'A' && h && ((h.id === 'region' && h.region === 'vesper') || h.id === 'A' || h.id === 'fleet:petrel');
-    if (dropOnBanks || (h && h.id === app.held)) commit(app.held);
-    else { app.held = null; app.preview = null; syncWorld(); highlight(); }
+    if (app.held === 'A') {
+      if (app.overBanks || (h && h.id === 'A')) { commit('A'); return; }
+      if (!moved && h && h.id === 'fleet:petrel') return;   // a click on her keeps her in hand
+      release('Petrel is back on her Halde survey'); return;
+    }
+    if (h && h.id === app.held) commit(app.held); else release();
     return;
   }
   if (!id) return;
-  const canChoose = isDecisionTurn() && !S().decided && app.mode === 'plan';
-  if (canChoose && (['A', 'B', 'C'].includes(id) || id === 'fleet:petrel')) {
+  if (canChoose() && (['A', 'B', 'C'].includes(id) || id === 'fleet:petrel')) {
     const opt = id === 'fleet:petrel' ? 'A' : id;
-    if (moved && opt === 'A' && h && h.id === 'region' && h.region === 'vesper') { commit('A'); return; }
-    app.held = opt; app.preview = opt; syncWorld(); highlight(); return;
+    app.held = opt; app.preview = opt; syncWorld();
+    if (opt === 'A') carryPetrel(cx, cy);
+    highlight(); updateLabels(); return;
   }
   if (id === 'carriage') return;
   if (id === 'region' && dh.region) { regionFocus = dh.region; setView(regionView(dh.region)); return; }
   if (id.startsWith('fleet:')) { setView('fleet'); return; }
   if (id.startsWith('rival')) { setView('rivals'); return; }
   if (id === 'lid') { setView('progression'); return; }
+  if (id === 'insufficient') { setView('contracts'); return; }
   if (VIEWS[id]) setView(id);
 }
 function commit(opt) {
+  const pet = tokens.get('petrel'); const from = pet ? pet.position.clone() : null;
+  app.before = { vesper: S().regions.find(r => r.id === 'vesper').coverage.seabed };
   const r = game.choose(opt);
-  app.held = null; app.preview = null;
+  app.held = null; app.preview = null; app.carry = null; app.overBanks = false;
   if (r.ok) { app.mode = 'committed'; projCache.clear(); }
   syncWorld(); highlight();
+  // she is set down where the decision sends her, not teleported
+  if (r.ok && pet && from && from.distanceTo(pet.position) > 0.01) pet.userData.slide = { from, to: pet.position.clone(), t0: performance.now(), dur: SHOT ? 0 : 650 };
 }
-function undo() { if (app.mode === 'committed' && S().decided && isDecisionTurn()) { game.undo(); app.mode = 'plan'; projCache.clear(); syncWorld(); highlight(); } }
+function undo() {
+  if (app.mode === 'committed' && S().decided && isDecisionTurn()) { game.undo(); app.mode = 'plan'; projCache.clear(); syncWorld(); highlight(); flash('Taken back · the three proposals are on the table again'); }
+}
+function flash(html, ms = 3200) { app.flash = { html, until: performance.now() + ms, f0: window.__frames || 0 }; updateLabels(); dirty = true; }
+// trying to let the month pass before deciding: the carriage pushes back and the proposals stir
+function refuse() { app.refuseT = performance.now(); flash('Choose for Vesper first · pick up one of the three proposals'); }
 
 function highlight() {
   const held = app.held, hov = app.hover, opt = activeOpt();
   const pet = tokens.get('petrel');
   const choosing = app.mode === 'plan' && isDecisionTurn() && !S().decided;
   const setLift = (o, v) => { if (o) o.userData.lift = v; };
-  setLift(pet, held === 'A' ? 0.07 : (hov === 'fleet:petrel' || hov === 'A') && choosing ? 0.02 : 0);
-  setLift(glassPetrel, hov === 'A' && !held ? 0.02 : 0);
-  setLift(coreTray, held === 'C' ? 0.06 : (hov === 'C' || app.hoverC) ? 0.025 : 0);
-  glassRacks.forEach(g => { const on = opt === 'B'; g.userData.units.forEach(u => { u.material.color.set(on ? 0x5d86ff : 0x8ea2d8); u.material.opacity = on ? 0.95 : 0.35; }); g.userData.body.material.opacity = on ? 0.55 : 0.4; });
+  // held reads unlike hover: higher, out of the water, riding under the hand
+  setLift(pet, held === 'A' ? 0.075 : (hov === 'fleet:petrel' || hov === 'A') && choosing ? 0.018 : 0);
+  setLift(glassPetrel, hov === 'A' && !held ? 0.018 : 0);
+  setLift(coreTray, held === 'C' ? 0.075 : (hov === 'C' && choosing) ? 0.03 : 0);
+  setGlassRackLoad(opt === 'B');
   const aOn = opt === 'A';
-  P.M.glassCobalt.opacity = aOn ? 0.8 : 0.55;
-  P.M.glassCobalt.emissive.set(aOn ? 0x1b3cc0 : 0x000000);
+  P.M.glassCobalt.opacity = aOn ? (app.overBanks ? 0.92 : 0.78) : 0.55;
+  P.M.glassCobalt.emissive.set(aOn ? (app.overBanks ? 0x3a63ff : 0x1b3cc0) : 0x000000);
+  // while one proposal is in hand, the other two step back
+  glassRackMat.opacity = held && held !== 'B' ? 0.16 : (opt === 'B' ? 0.55 : 0.36);
+  if (held && held !== 'A') P.M.glassCobalt.opacity = 0.22;
   dirty = true;
 }
 
 // ---------------- letting the month pass ----------------
-let holdStart = null;
+let holdStart = null, holdTimer = null;
 const HOLD_MS = 800;
 const canPass = () => !R && (app.mode === 'committed' || app.mode === 'resolved' || (app.mode === 'plan' && !isDecisionTurn()));
-function startHold() { if (!canPass() || holdStart) return; holdStart = performance.now(); }
-function stopHold() { holdStart = null; if (!R) railSync(); dirty = true; }
+function startHold(t0 = performance.now()) {
+  if (!canPass() || holdStart) return;
+  const my = holdStart = t0;
+  // the month passes when the hold has lasted, by the clock, whatever the frame rate
+  holdTimer = setTimeout(() => { if (holdStart === my) { holdStart = null; carriage.userData.fill.visible = false; beginResolve(); } }, HOLD_MS);
+}
+// a release after the full hold counts even if the timer has not run yet (a slow frame can delay it)
+function stopHold(t1 = performance.now()) {
+  const done = holdStart != null && t1 - holdStart >= HOLD_MS;
+  clearTimeout(holdTimer); holdStart = null; carriage.userData.fill.visible = false;
+  if (done && canPass()) beginResolve(); else if (!R) railSync();
+  dirty = true;
+}
+function fastForward() { if (!R || app.freezeT != null) return; if (R.speed === 1) R.speed = 6; else R.t = 1; }
 addEventListener('keydown', (e) => {
   if (e.repeat) return;
   const k = e.code;
-  if (k === 'Space') { e.preventDefault(); if (app.held) commit(app.held); else startHold(); }
-  else if (k === 'Enter') { if (app.held) commit(app.held); else if (app.preview) { app.held = app.preview; syncWorld(); highlight(); } }
-  else if (k === 'Escape') { if (app.held) { app.held = null; app.preview = null; syncWorld(); highlight(); } else if (app.view !== 'overview') { regionFocus = null; setView('overview'); } else undo(); }
-  else if (k === 'Backspace') undo();
+  if (k === 'Space') {
+    e.preventDefault();
+    if (R) fastForward();
+    else if (app.held) flash('Space lets a month pass · to commit, set the proposal down where it acts, or press Enter');
+    else if (canPass()) startHold(e.timeStamp);
+    else if (canChoose()) refuse();
+  }
+  else if (k === 'Enter') { if (app.held) commit(app.held); else if (app.preview) { app.held = app.preview; syncWorld(); highlight(); updateLabels(); } }
+  else if (k === 'Escape') { if (app.held) release(); else if (app.view !== 'overview') { regionFocus = null; setView('overview'); } }
+  else if (k === 'Backspace') { e.preventDefault(); undo(); }
   else if (k === 'Tab') {
     e.preventDefault();
-    if (isDecisionTurn() && !S().decided && app.mode === 'plan' && !app.held) { const order = ['A', 'B', 'C']; const i = order.indexOf(app.preview); app.preview = order[(i + 1) % 3]; app.hover = app.preview; syncWorld(); highlight(); }
+    if (canChoose() && !app.held) { const order = ['A', 'B', 'C']; const i = order.indexOf(app.preview); app.preview = order[(i + 1) % 3]; app.hover = app.preview; syncWorld(); highlight(); }
   }
   else if (k === 'Digit1' || k === 'KeyH') { regionFocus = null; setView('overview'); }
   else if (k === 'KeyF') setView('fleet');
@@ -820,13 +1054,13 @@ addEventListener('keydown', (e) => {
   else if (k === 'KeyM') setView('models');
   else if (k === 'KeyK') setView('money');
   else if (k === 'KeyP') setView('progression');
-  else if (k === 'KeyD') { regionFocus = regionFocus || 'vesper'; setView(regionView(regionFocus)); }
+  else if (k === 'KeyE') { regionFocus = regionFocus || 'vesper'; setView(regionView(regionFocus)); }
   else if (k === 'ArrowLeft' || k === 'KeyA') orbit(-0.1, 0);
-  else if (k === 'ArrowRight') orbit(0.1, 0);
+  else if (k === 'ArrowRight' || k === 'KeyD') orbit(0.1, 0);
   else if (k === 'ArrowUp' || k === 'KeyW') lean(0.86);
   else if (k === 'ArrowDown' || k === 'KeyS') lean(1.16);
 });
-addEventListener('keyup', (e) => { if (e.code === 'Space') stopHold(); });
+addEventListener('keyup', (e) => { if (e.code === 'Space' && holdStart != null) stopHold(e.timeStamp); });
 function orbit(dYaw, dPitch) {
   const off = cam.pos.clone().sub(cam.at); const r = off.length();
   let yaw = Math.atan2(off.x, off.z), pitch = Math.asin(off.y / r);
@@ -853,19 +1087,49 @@ function beginResolve() {
   if (!canPass()) return;
   const s0 = S();
   const before = { turn: s0.turn, cash: s0.company.cash, runway: runway(s0), tokens: snap(), sun: sunFor(s0.turn, s0.seasonLength) };
+  const pre = { tier: s0.company.tier, tierName: s0.company.tierName, reputation: s0.company.reputation, ember: !!(s0.regions.find(r => r.id === 'ember') || {}).unlocked, vesper: (s0.contracts.find(c => c.id === 'vesper-wind') || {}).status, lidY: lid.position.y };
   const events = game.endTurn();
   const s1 = S();
   const next = carve(s1);
   const colChange = new Float32Array(GW), colZ = new Float32Array(GW);
   for (let i = 0; i < GW; i++) { let best = 0, bj = 0; for (let j = 0; j < GH; j += 2) { const k = j * GW + i; const d = Math.abs(next.surf.H[k] - carved.surf.H[k]) + Math.abs(next.M.covS[k] - carved.M.covS[k]) * 0.004; if (d > best) { best = d; bj = j; } } colChange[i] = best; colZ[i] = (0.5 - (bj + 0.5) / GH) * TABLE_D; }
   applyCarve(next, false);
-  app.mode = 'resolving'; app.notes = []; app.held = null; app.preview = null; app.hover = null;
+  app.mode = 'resolving'; app.notes = []; app.held = null; app.preview = null; app.hover = null; app.flash = null;
   projCache.clear(); syncWorld();
   relief.setSweep(-99);
   const after = { turn: s1.turn, cash: s1.company.cash, runway: runway(s1), tokens: snap(), sun: sunFor(s1.turn, s1.seasonLength) };
   for (const k in before.tokens) { const b = before.tokens[k], a = after.tokens[k]; if (!a) continue; b.o.position.copy(b.p); b.o.rotation.y = b.r; b.o.visible = b.v || a.v; }
-  R = { t0: performance.now(), dur: 7000, before, after, events, colChange, colZ };
+  R = { t: 0, last: performance.now(), speed: 1, dur: 7000, before, after, events, colChange, colZ };
+  R.pre = pre; resolvePayoff(pre); updateLabels();
   makeNotes(events);
+}
+// the payoff, staged late in the month so it reads as the result of it
+function resolvePayoff(pre) {
+  const s = S(); const PO = R.payoff = {};
+  const vwc = s.contracts.find(c => c.id === 'vesper-wind');
+  if (pre.vesper === 'bidding' && vwc && vwc.status === 'won') {
+    const cm = clientModels.get('vesper-wind'); cm.updateMatrixWorld(true);
+    PO.wind = { model: cm, from: cm.userData.turbines.map(t => { const w = new THREE.Vector3(); t.getWorldPosition(w); return w; }), to: sitedTurbines.map(t => t.position.clone()), s0: cm.scale.x * 0.075 / TURB_H };
+  }
+  const ember = s.regions.find(r => r.id === 'ember');
+  if (!pre.ember && ember && ember.unlocked) PO.lid = { y0: pre.lidY };
+  if (s.company.tier !== pre.tier) PO.tier = pre.tier;
+  stepPayoff(0);
+}
+function stepPayoff(t) {
+  const PO = R && R.payoff; if (!PO) return;
+  if (PO.wind) {
+    const { model, from, to, s0 } = PO.wind; model.visible = t < 0.86;
+    sitedTurbines.forEach((tb, i) => {
+      const a = 0.4 + i * 0.055, k = Math.max(0, Math.min(1, (t - a) / 0.2)), e = ease(k);
+      model.userData.turbines[i].visible = k <= 0; tb.visible = k > 0;
+      tb.position.lerpVectors(from[i], to[i], e); tb.position.y += Math.sin(k * Math.PI) * 0.16;
+      tb.scale.setScalar(s0 + (1 - s0) * e);
+    });
+    wonSeal.visible = t > 0.8; wonSeal.scale.setScalar(Math.min(1, Math.max(0.001, (t - 0.8) / 0.08)));
+  }
+  if (PO.lid) { lid.visible = t < 0.97; const k = ease(Math.max(0, Math.min(1, (t - 0.7) / 0.25))); lid.position.y = PO.lid.y0 + 0.9 * k; lid.rotation.z = 0.25 * k; }
+  if (PO.tier != null) P.setTier(nameplate, t < 0.93 ? PO.tier : S().company.tier);
 }
 function makeNotes(events) {
   const pos = (e) => {
@@ -879,11 +1143,12 @@ function makeNotes(events) {
     return V(carriage.position.x, BASE_Y + 0.2, RAIL_Z);
   };
   const seen = new Set();
-  app.notes = events.filter(e => { const k = e.asset || e.rival || e.contract || e.kind; if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 5).map(e => ({ pos: pos(e), html: e.text, cls: e.severity || '' }));
+  app.notes = events.filter(e => { const k = e.asset || e.rival || e.contract || e.kind; if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 5).map(e => ({ pos: pos(e), html: e.text, cls: e.severity || '', late: e.kind === 'progress' }));
 }
 const ease = (t) => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 function stepResolve(now) {
-  const t = app.freezeT != null ? app.freezeT : Math.min(1, (now - R.t0) / R.dur);
+  const t = app.freezeT != null ? app.freezeT : (R.t = Math.min(1, R.t + Math.max(0, now - R.last) / R.dur * R.speed));
+  R.last = now;
   app.resolveT = t;
   // the sun moves one step through the season
   const b = R.before.sun, a = R.after.sun; const k = ease(Math.min(1, t / 0.9));
@@ -913,44 +1178,44 @@ function stepResolve(now) {
     for (let n = 0; n < DUSTN; n++) { const ph = (n * 0.618 + t * 40) % 1; const an = n * 2.4; dustPos[n * 3] = tw.x + Math.cos(an) * 0.05 * ph + 0.02 * ph; dustPos[n * 3 + 1] = tw.y + 0.004 + 0.08 * ph * (1 - ph) * 2; dustPos[n * 3 + 2] = tw.z + Math.sin(an) * 0.05 * ph; }
     dustGeo.attributes.position.needsUpdate = true;
   }
-  // pieces move through the month; rivals' are moved by an unseen hand
-  let handAt = null;
+  // pieces sail through the month along the resin; a rival's new piece surfaces where the sim puts it
   for (const key in R.before.tokens) {
     const bt = R.before.tokens[key], at = R.after.tokens[key]; if (!at) continue;
     const isRival = key.startsWith('r:');
     const [ta, tb] = isRival ? [0.3, 0.7] : [0.14, 0.8];
     const kk = ease(Math.max(0, Math.min(1, (t - ta) / (tb - ta))));
     let moving = false;
+    const base = bt.o.userData.baseScale || (bt.o.userData.baseScale = bt.o.scale.x);
     if (!bt.v && at.v) {
-      const ped = isRival ? pedestals[key.split(':')[1]] : null;
-      const from = ped ? V(ped.position.x, PED_Y + 0.1, ped.position.z) : at.p.clone().add(V(0, 0.2, 0));
-      bt.o.position.lerpVectors(from, at.p, kk).add(V(0, Math.sin(kk * Math.PI) * 0.22, 0));
+      bt.o.position.copy(at.p).add(V(0, -0.03 * (1 - kk), 0)); bt.o.scale.setScalar(base * Math.max(0.001, kk));
       bt.o.visible = t > ta; moving = kk > 0 && kk < 1;
-      if (moving && isRival) handAt = bt.o.position;
     } else if (bt.v && at.v && bt.p.distanceTo(at.p) > 0.002) {
-      bt.o.position.lerpVectors(bt.p, at.p, kk).add(V(0, Math.sin(kk * Math.PI) * (isRival ? 0.2 : 0.06), 0));
+      bt.o.position.lerpVectors(bt.p, at.p, kk);
       bt.o.rotation.y = bt.r + (at.r - bt.r) * kk; moving = kk > 0 && kk < 1;
-      if (isRival && moving) handAt = bt.o.position;
-    } else if (bt.v && !at.v) bt.o.visible = t < 0.5;
+    } else if (bt.v && !at.v) { bt.o.visible = t < 0.5; bt.o.scale.setScalar(base * Math.max(0.001, 1 - Math.max(0, (t - 0.3) / 0.2))); }
     if (bt.o.userData.rod) { bt.o.userData.rod.visible = !moving && bt.o.visible; bt.o.userData.foot.visible = !moving && bt.o.visible; }
   }
-  hand.visible = !!handAt; if (handAt) { hand.position.copy(handAt).add(V(0.04, 0.13, -0.05)); hand.rotation.set(0, -0.7, -0.3); hand.scale.setScalar(1.35); }
   // the carriage walks one station; cash and runway follow
   const kc = ease(Math.max(0, Math.min(1, (t - 0.2) / 0.6)));
-  railSync({ turn: R.before.turn + (R.after.turn - R.before.turn) * kc, runway: R.before.runway + (R.after.runway - R.before.runway) * kc });
+  railSync({ turn: R.before.turn + (R.after.turn - R.before.turn) * kc, runway: R.before.runway + (R.after.runway - R.before.runway) * kc, cash: R.before.cash + (R.after.cash - R.before.cash) * kc });
   if (!NOTEXT) {
     const cashNow = R.before.cash + (R.after.cash - R.before.cash) * kc;
     lab('cash', V(carriage.position.x, BASE_Y + 0.02, RAIL_Z + 0.04), `<span class="num">${fmtM(cashNow)}</span><span class="sub">month ${R.before.turn} → ${R.after.turn}</span>`, { pri: 10, cls: 'cash', align: R.before.turn <= 5 ? 'left' : 'center', dx: R.before.turn <= 5 ? -14 : 0, dy: R.before.turn <= 5 ? -26 : 8, valign: R.before.turn <= 5 ? 'bottom' : 'top' });
-    labels.clear('note'); app.notes.forEach((n, k2) => { if (t > 0.5 + k2 * 0.07) lab(`note${k2}`, n.pos, n.html, { pri: 7.4 - k2 * 0.1, cls: `note ${n.cls}`, valign: 'bottom', dy: -8, align: 'center' }); });
+    if (R.pre && t > 0.93 && !R.coDone) { R.coDone = true; updateLabels(); }
+    labels.clear('note'); app.notes.forEach((n, k2) => { if (t > (n.late ? 0.92 : 0.5 + k2 * 0.07)) lab(`note${k2}`, n.pos, n.html, { pri: 7.4 - k2 * 0.1, cls: `note ${n.cls}`, valign: 'bottom', dy: -8, align: 'center' }); });
   }
+  stepPayoff(t);
+  relief.U.uFresh.value = cutting ? 1 : 0;
   if (t >= 1 && app.freezeT == null) endResolve();
 }
 function endResolve() {
+  if (R.payoff && R.payoff.wind) { R.payoff.wind.model.userData.turbines.forEach(t => t.visible = true); sitedTurbines.forEach(t => t.scale.setScalar(1)); }
+  lid.rotation.z = 0; relief.U.uFresh.value = 0;
   relief.setSurface(relief.surfB, true);
-  gantry.position.x = GANTRY_PARK; gantry.userData.tip.visible = false; gantry.userData.spindle.position.y = gantry.userData.spindleY; dust.visible = false; hand.visible = false;
-  for (const key in R.after.tokens) { const at = R.after.tokens[key]; at.o.position.copy(at.p); at.o.rotation.y = at.r; at.o.visible = at.v; }
+  gantry.position.x = GANTRY_PARK; gantry.userData.tip.visible = false; gantry.userData.spindle.position.y = gantry.userData.spindleY; dust.visible = false;
+  for (const key in R.after.tokens) { const at = R.after.tokens[key]; at.o.position.copy(at.p); at.o.rotation.y = at.r; at.o.visible = at.v; if (at.o.userData.baseScale) at.o.scale.setScalar(at.o.userData.baseScale); }
   R = null; app.mode = isDecisionTurn() && !S().decided ? 'plan' : 'resolved'; projCache.clear();
-  relief.tFlow.image.data.set(buildFlow(T, S())); relief.tFlow.needsUpdate = true;
+  buildFlowCanvas(T, S(), relief.flowCanvas); relief.tFlow.needsUpdate = true;
   syncWorld();
 }
 
@@ -967,12 +1232,28 @@ function frame(now) {
   for (const o of [tokens.get('petrel'), glassPetrel, coreTray]) {
     if (!o) continue;
     const target = o.userData.lift || 0, cur = o.userData.liftCur || 0; const nv = SHOT ? target : cur + (target - cur) * Math.min(1, dt / 110);
-    if (Math.abs(nv - cur) > 1e-5) { o.position.y += nv - cur; o.userData.liftCur = nv; moving = true; }
+    if (Math.abs(nv - cur) > 1e-5) { o.userData.liftCur = nv; moving = true; }
+    if (o.userData.baseY != null) o.position.y = o.userData.baseY + (o.userData.liftCur || 0);
   }
+  for (const p of pins) if (p.visible && p.userData.t0 != null) { const k = SHOT ? 1 : Math.min(1, (now - p.userData.t0) / 320); const e = 1 - Math.pow(1 - k, 3); p.scale.set(1, 0.2 + 0.8 * e, 1); p.position.y = BASE_Y + 0.03 * (1 - e); if (k < 1) moving = true; else p.userData.t0 = null; }
   if (holdStart) {
-    const k = Math.min(1, (now - holdStart) / HOLD_MS); carriage.position.x = P.railX(S().turn) + 0.1 * k * k; moving = true;
-    if (k >= 1) { holdStart = null; beginResolve(); }
+    const k = Math.min(1, (now - holdStart) / HOLD_MS); carriage.position.x = P.railX(S().turn) + 0.03 * k * k; moving = true;
+    const f = carriage.userData.fill; f.visible = true; f.scale.x = Math.max(0.001, k); f.position.x = -0.032 * (1 - k);
   }
+  const pet = tokens.get('petrel');
+  if (pet && pet.userData.slide) {
+    const sl = pet.userData.slide; const k = sl.dur ? Math.min(1, (now - sl.t0) / sl.dur) : 1; const e = ease(k);
+    pet.position.x = sl.from.x + (sl.to.x - sl.from.x) * e; pet.position.z = sl.from.z + (sl.to.z - sl.from.z) * e;
+    if (pet.userData.rod) pet.userData.rod.visible = pet.userData.foot.visible = k >= 1;
+    if (k >= 1) pet.userData.slide = null; moving = true;
+  }
+  if (app.refuseT != null) {
+    const k = Math.min(1, (now - app.refuseT) / 900); const w = Math.sin(k * Math.PI * 3) * (1 - k);
+    if (!holdStart && !R) carriage.position.x = P.railX(S().turn) - 0.022 * Math.abs(w);
+    glassPetrel.userData.lift = coreTray.userData.lift = 0.03 * Math.abs(w);
+    if (k >= 1) { app.refuseT = null; highlight(); } moving = true;
+  }
+  if (app.flash) { moving = true; if (now > app.flash.until && (window.__frames || 0) - app.flash.f0 > 24) { app.flash = null; updateLabels(); } }
   if (R) { stepResolve(now); moving = true; }
   if (!SHOT && relief.U.uFlow.value.x > 0) { relief.U.uFlow.value.w = now / 1000; moving = true; }
   if (moving || dirty) {
@@ -988,19 +1269,21 @@ addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); ca
 // ---------------- boot and shots ----------------
 camera.aspect = innerWidth / innerHeight;
 applyCarve(carve(S()), true);
-relief.tFlow.image.data.set(buildFlow(T, S())); relief.tFlow.needsUpdate = true;
+buildFlowCanvas(T, S(), relief.flowCanvas); relief.tFlow.needsUpdate = true;
 relief.U.uFlow.value.w = 3.0;
 setView('overview', true);
 syncWorld(); highlight();
 requestAnimationFrame(frame);
 
 const waitFrames = (n) => new Promise(r => { const s0 = window.__frames || 0; const c = () => { if ((window.__frames || 0) >= s0 + n) r(); else { dirty = true; requestAnimationFrame(c); } }; c(); });
-function passMonth() { beginResolve(); R.t0 = -1e9; stepResolve(performance.now()); }
+function passMonth() { beginResolve(); R.t = 1; stepResolve(performance.now()); }
 function setScenario(name, g) {
   scenario = name; game = g; projCache.clear(); app.mode = 'resolved';
-  applyCarve(carve(S()), true); relief.tFlow.image.data.set(buildFlow(T, S())); relief.tFlow.needsUpdate = true;
+  applyCarve(carve(S()), true); buildFlowCanvas(T, S(), relief.flowCanvas); relief.tFlow.needsUpdate = true;
   document.getElementById('mark').textContent = `prototype · simulated data · ${name === 'late' ? 'month 28 state built from a modified copy of the sim state' : 'month 1 state built from a modified copy of the sim state'}`;
 }
+function key(code) { dispatchEvent(new KeyboardEvent('keydown', { code, key: code })); dispatchEvent(new KeyboardEvent('keyup', { code, key: code })); }
+function pointAt(p) { camera.updateMatrixWorld(); scene.updateMatrixWorld(); p.project(camera); canvas.dispatchEvent(new PointerEvent('pointermove', { clientX: (p.x * 0.5 + 0.5) * innerWidth, clientY: (-p.y * 0.5 + 0.5) * innerHeight, bubbles: true })); }
 async function setupShot(name) {
   switch (name) {
     case '': case 'overview': case 'overview-1366': break;
@@ -1017,11 +1300,10 @@ async function setupShot(name) {
     case 'system-money': setView('money', true); break;
     case 'system-progression': setView('progression', true); break;
     case 'system-data': regionFocus = 'vesper'; setView(regionView('vesper'), true); break;
-    case 'states': {
-      app.forceStates = { kittiwake: true, lid: true }; app.hoverC = true; app.held = 'A'; app.preview = 'A'; syncWorld(); highlight();
-      lab('st-hover', V(coreTray.position.x, BASE_Y + 0.07, coreTray.position.z), `<b>Trade with Tidewright</b><span class="sub">hover: lifted, not yet taken</span>`, { pri: 9.8, cls: 'prop', align: 'center', valign: 'bottom' });
-      break;
-    }
+    // these two are driven through the real input handlers: keys to the window, the pointer to the canvas
+    case 'states': { key('Tab'); key('Enter'); pointAt(coreTray.position.clone().add(V(0, 0.02, 0))); break; }
+    case 'unaffordable': { const o = clientModels.get('corran-cable'); pointAt(o.position.clone().add(V(0, 0.04, 0))); break; }
+    case 'resolving-17': commit('A'); passMonth(); passMonth(); beginResolve(); app.freezeT = +(q.get('t') || 0.62); stepResolve(performance.now()); break;
     case 'late': setScenario('late', createLate()); await engrave(); syncWorld(); break;
     case 'turn1': setScenario('turn1', createTurn1()); await engrave(); syncWorld(); break;
   }
@@ -1036,4 +1318,4 @@ window.__shot = (async () => {
   if (PERF) { frameTimes.length = 0; await waitFrames(40); const a = [...frameTimes].sort((x, y) => x - y); console.warn(`frame ms median ${a[a.length >> 1].toFixed(1)} p90 ${a[Math.floor(a.length * 0.9)].toFixed(1)} n ${a.length}`); }
   window.__ready = true; return true;
 })();
-window.__app = { app, game: () => game, S, setView, commit, beginResolve, frameTimes, camera, cam };
+window.__app = { app, game: () => game, S, setView, commit, beginResolve, frameTimes, camera, cam, R: () => R, dbg: { ghostTurbines, banksSeal, pins, payout, ghostCarriage, hit: (x, y) => hit(x, y), clientModels, pickables } };

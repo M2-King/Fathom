@@ -122,6 +122,7 @@ uniform float uBioAcc;
 uniform vec3 uOurs;          // AUV yellow
 uniform vec3 uRivalTint;     // lens tint
 uniform float uNoText;
+uniform float uInk;          // 1 when the previewed future is committed (ink, not pencil)
 
 varying vec3 vWorld;
 
@@ -208,6 +209,16 @@ float caustics(vec2 p, float t){
   return c*0.5;
 }
 
+// light shafts: soft streaks in the water column, aligned with the sun
+float shafts(vec2 p, float t){
+  vec2 sd = normalize(uSunDir.xz + 1e-4);
+  vec2 pp = vec2(-sd.y, sd.x);
+  float u = dot(p, pp);
+  float a = vnoise(vec2(u*0.021, t*0.06 + dot(p, sd)*0.0016));
+  float b = vnoise(vec2(u*0.047 + 5.0, t*0.09 + dot(p, sd)*0.003));
+  return smoothstep(0.6, 0.95, a*0.65 + b*0.45) * vnoise(p*0.004 + 2.0);
+}
+
 void main(){
   vec3 P = vWorld; P.y = 0.0;
   vec3 toCam = cameraPosition - P;
@@ -221,154 +232,193 @@ void main(){
   float ember = hP.b;
   float rsum = rw.x+rw.y+rw.z+rw.w+ember;
 
-  // knowledge (blended between two states)
-  vec4 kA = mix(texture2D(uKA0, uv), texture2D(uKA1, uv), uKnowMix);
-  vec4 kB = mix(texture2D(uKB0, uv), texture2D(uKB1, uv), uKnowMix);
-  vec4 kC = mix(texture2D(uKC0, uv), texture2D(uKC1, uv), uKnowMix);
-  vec4 kA1 = texture2D(uKA1, uv);
-  vec4 kC1 = texture2D(uKC1, uv);
-  vec4 kA0 = texture2D(uKA0, uv);
+  // knowledge maps are 25 m texels; read them through a gentle warp so survey edges are drawn
+  // by a hand on the water, not by a grid
+  vec2 warp = (vec2(vnoise(P.xz*0.009), vnoise(P.xz*0.009 + 17.0)) - 0.5) * 46.0
+            + (vec2(vnoise(P.xz*0.05 + 3.0), vnoise(P.xz*0.05 + 9.0)) - 0.5) * 9.0;
+  vec2 ku = wuv(P.xz + warp);
+  vec4 kA = mix(texture2D(uKA0, ku), texture2D(uKA1, ku), uKnowMix);
+  vec4 kB = mix(texture2D(uKB0, ku), texture2D(uKB1, ku), uKnowMix);
+  vec4 kC = mix(texture2D(uKC0, ku), texture2D(uKC1, ku), uKnowMix);
+  vec4 kA1 = texture2D(uKA1, ku);
+  vec4 kC1 = texture2D(uKC1, ku);
+  vec4 kA0 = texture2D(uKA0, ku);
+  vec4 kB1 = texture2D(uKB1, ku);
 
   // per-region parameters
   float acc = dot(rw, vec4(uAcc[0],uAcc[1],uAcc[2],uAcc[3])) + ember*uAcc[4];
   float grounded = dot(rw, vec4(uGround[0],uGround[1],uGround[2],uGround[3])) + ember*uGround[4];
   float curAcc = dot(rw, vec4(uCurAcc[0],uCurAcc[1],uCurAcc[2],uCurAcc[3])) + ember*uCurAcc[4];
-  float unlocked = dot(rw, vec4(uUnlocked[0],uUnlocked[1],uUnlocked[2],uUnlocked[3])) + ember*uUnlocked[4] + max(0.0, 1.0-rsum);
+  float unlockedW = dot(rw, vec4(uUnlocked[0],uUnlocked[1],uUnlocked[2],uUnlocked[3])) + ember*uUnlocked[4] + max(0.0, 1.0-rsum);
   acc /= max(rsum, 0.001); grounded /= max(rsum, 0.001); curAcc /= max(rsum, 0.001);
+  float unlocked = step(0.5, unlockedW);
 
-  // which knowledge drives clarity
-  float measured; float matKnown; float reach = kC.r; float lensRival = 0.0;
-  // knowledge maps are 25 m texels: read them through a contour so edges follow smooth curves
-  kA = smoothstep(vec4(0.32), vec4(0.68), kA); kB.rga = smoothstep(vec3(0.32), vec3(0.68), kB.rga); kC.ba = smoothstep(vec2(0.32), vec2(0.68), kC.ba);
-  if (uLens == 0) { measured = max(kA.r, kA.g); matKnown = kA.g; }
-  else if (uLens == 1) { measured = kA.r; matKnown = 0.0; }
-  else if (uLens == 2) { measured = kA.b; matKnown = 0.0; }
-  else if (uLens == 3) { measured = kA.g; matKnown = kA.g; }
-  else if (uLens == 4) { measured = kA.a; matKnown = kA.a; }
-  else if (uLens == 5) { measured = kB.r; matKnown = 0.0; }
-  else if (uLens == 6) { measured = kB.g; matKnown = 0.0; }
-  else if (uLens == 7) { measured = kB.a; matKnown = kB.a; reach = 0.0; lensRival = 1.0; }
-  else if (uLens == 8) { measured = kC.b; matKnown = kC.b; reach = 0.0; lensRival = 1.0; }
-  else { measured = kC.a; matKnown = kC.a; reach = 0.0; lensRival = 1.0; }
+  // ---- which water is this: measured, modelled or unknown (raw fields, 0..1)
+  float rawM; float matKnown; float reach = kC.r; float lensRival = 0.0;
+  if (uLens == 0) { rawM = max(kA.r, kA.g); matKnown = 1.0; }
+  else if (uLens == 1) { rawM = kA.r; matKnown = 1.0; }
+  else if (uLens == 2) { rawM = kA.b; matKnown = 0.0; }
+  else if (uLens == 3) { rawM = kA.g; matKnown = 1.0; }
+  else if (uLens == 4) { rawM = kA.a; matKnown = 1.0; }
+  else if (uLens == 5) { rawM = kB.r; matKnown = 0.0; }
+  else if (uLens == 6) { rawM = kB.g; matKnown = 0.0; }
+  else if (uLens == 7) { rawM = kB.a; matKnown = 1.0; reach = 0.0; lensRival = 1.0; }
+  else if (uLens == 8) { rawM = kC.b; matKnown = 1.0; reach = 0.0; lensRival = 1.0; }
+  else { rawM = kC.a; matKnown = 1.0; reach = 0.0; lensRival = 1.0; }
+  if (uLens != 0 && uLens < 7) reach = 0.0;
 
   // the month's clearing front: new water clears as the survey front passes
   float newT = kC1.g;               // 0 = not new, else relative time of clearing
-  float floodFront = 0.0;
   float isNew = step(0.002, newT);
+  float rel = (newT*255.0 - 1.0)/254.0;
+  float floodSeam = 0.0;
   if (uFlood >= 0.0 && isNew > 0.5) {
-    float rel = (newT*255.0 - 1.0)/254.0;
-    float cleared = smoothstep(rel - 0.02, rel + 0.02, uFlood);
-    measured = max(max(kA0.r, kA0.g), cleared * max(kA1.r, kA1.g));
-    matKnown = max(kA0.g, cleared*kA1.g);
-    floodFront = (1.0 - smoothstep(0.0, 0.035, abs(rel - uFlood))) * step(uFlood, 0.995);
+    float cleared = smoothstep(rel - 0.015, rel + 0.015, uFlood);
+    rawM = max(max(kA0.r, kA0.g), cleared * max(kA1.r, kA1.g));
+    floodSeam = (1.0 - smoothstep(0.0, 0.05, abs(rel - uFlood))) * step(uFlood, 0.995) * isNew;
   }
-  // preview: the water this future would clear is drawn clear, then hatched in pencil
-  float pen = smoothstep(0.0, 0.006, newT) * uPencil;
-  float provF = texture2D(uKB1, uv).b * uPencil;
-  if (pen > 0.0 && lensRival < 0.5) {
-    measured = max(measured, pen * 0.92);
-    matKnown = max(matKnown, pen * max(kA1.g, provF) * 0.92);
-  }
-  measured = clamp(measured, 0.0, 1.0);
-  float modelled = clamp(reach - measured, 0.0, 1.0) * (1.0 - lensRival);
-  if (unlocked < 0.5) { measured *= 0.0; modelled *= 0.0; }
+  // preview (pencil) or committed (ink): the water this future would clear
+  float pen = isNew * uPencil * (1.0 - lensRival) * step(uFlood, -0.5);
+  float provF = kB1.b * uPencil;
 
-  // waves
-  vec2 fw = fwidth(vWorld.xz);
-  float foot = max(fw.x, fw.y);
+  // ---- crisp edges: resolve each field to about one pixel, whatever the distance
+  float fwM = max(fwidth(rawM), 1e-4);
+  float measured = smoothstep(0.5 - fwM*0.7, 0.5 + fwM*0.7, rawM);
+  float frontLine = 1.0 - smoothstep(0.55, 1.6, abs(rawM - 0.5) / fwM);   // ~1.5 px line on the edge
+  float rim = smoothstep(0.5, 0.52, rawM) * (1.0 - smoothstep(0.52, 0.9, rawM)); // a lit band just inside
+  float fwR = max(fwidth(reach), 1e-4);
+  float conf = clamp((acc - 0.55)/0.35, 0.0, 1.0);
+  // compute pushed into training (option B) makes the guess confident and spreads it over the Banks
+  float vivid = uVivid * rw.z / max(rsum, 0.001);
+  float reachV = max(reach, vivid * 0.98);
+  float modelledRaw = clamp(reachV - rawM, 0.0, 1.0) * (1.0 - lensRival) * unlocked;
+  float modelled = smoothstep(0.28, 0.42, modelledRaw) * (1.0 - measured);
+  float penM = smoothstep(0.5 - fwidth(pen)*0.7, 0.5 + fwidth(pen)*0.7, pen);
+  measured = max(measured, penM * 0.0);   // the pencil does not pretend the water is clear yet
+  measured *= unlocked;
+  float unknown = clamp(1.0 - measured - modelled, 0.0, 1.0);
+  // on the Banks, sounded depth without seabed samples: the water is clear, but the floor's material is
+  // Bedrock's guess (soft and doubled; under heavy training, saturated and contoured)
+  float seabedGap = (uLens == 0 ? 1.0 : 0.0) * measured * (1.0 - smoothstep(0.45, 0.55, kA.g)) * (rw.z / max(rsum, 0.001));
+
+  // ---- surface waves (matte and calm where we know nothing)
+  vec2 fw2 = fwidth(vWorld.xz);
+  float foot = max(fw2.x, fw2.y);
   vec2 sl = waveSlope(P.xz, uTime, foot);
+  float known = clamp(measured + modelled, 0.0, 1.0);
   vec3 N = normalize(vec3(-sl.x, 1.0, -sl.y));
-  // calmer over the shallow banks where they are known, lumpier in unknown water
+  vec3 Nm = normalize(vec3(-sl.x*0.22, 1.0, -sl.y*0.22));
   float shade = cloudShadow(P);
-  float sunVis = 1.0 - 0.62*shade;
+  float sunVis = 1.0 - 0.55*shade;
 
-  // refraction into the water and a short march to the seabed
-  vec3 T = refract(-V, N, 0.752);
-  float ty = max(0.06, -T.y);
-  float t = max(0.0, -h0) / ty;
-  vec3 Q;
-  for (int i=0;i<4;i++){ Q = P + T*t; t = max(0.0, -H(Q.xz)) / ty; }
-  // modelled water wavers: the guess is not still
-  float confident = uVivid * clamp((acc - 0.55)/0.35, 0.0, 1.0);   // compute makes the guess sure of itself
-  float waverAmp = (1.0 - grounded) * 16.0 * modelled * (1.0 - 0.85*confident);
-  vec2 wv = vec2(sin(P.z*0.045 + uTime*1.3 + P.x*0.01), cos(P.x*0.05 - uTime*1.1 + P.z*0.012)) * waverAmp;
-  Q = P + T*t;
-  vec2 qx = Q.xz + wv;
-  float depth = max(0.0, -H(qx));
-  float pathLen = t;
+  vec3 under = vec3(0.0);
+  vec3 deepCol = vec3(0.018, 0.085, 0.30);
 
-  // seabed normal; the model's guess sees a softened relief
-  float e = mix(1.5, 3.5, modelled*(1.0-acc*0.8));
-  vec2 dx = vec2(uHTex.x*e, 0.0), dz = vec2(0.0, uHTex.y*e);
-  float hx = H(qx + dx) - H(qx - dx), hz = H(qx + dz) - H(qx - dz);
-  vec3 bn = normalize(vec3(-hx, 2.0*e*15.0/2.5, -hz));   // texel = 15 m; relief exaggerated 2.5x
-  float steep = smoothstep(0.55, 0.85, 1.0 - bn.y);
+  // ---------------- measured and modelled: look into the water
+  if (known > 0.002) {
+    vec3 T = refract(-V, N, 0.752);
+    float ty = max(0.06, -T.y);
+    float t = max(0.0, -h0) / ty;
+    vec3 Q;
+    for (int i=0;i<4;i++){ Q = P + T*t; t = max(0.0, -H(Q.xz)) / ty; }
+    // modelled water wavers: the guess is not still
+    float steady = max(conf*conf, vivid);
+    float waverAmp = (1.0 - grounded) * 18.0 * modelled * (1.0 - 0.9*steady);
+    vec2 wv = vec2(sin(P.z*0.045 + uTime*1.3 + P.x*0.01), cos(P.x*0.05 - uTime*1.1 + P.z*0.012)) * waverAmp;
+    Q = P + T*t;
+    vec2 qx = Q.xz + wv;
+    float depth = max(0.0, -H(qx));
+    // known deep water shows its floor far below: the optical path is compressed with depth
+    float eff = depth < 18.0 ? depth : 18.0 + (depth - 18.0) * 0.20;
+    float pathLen = mix(t, eff / ty, 0.6);
 
-  // truth vs guess
-  float detailAA = 1.0 - smoothstep(1.5, 5.0, foot);
-  vec3 albTrue = bedMaterial(qx, rw, ember, detailAA, steep);
-  float sharp = clamp((acc - 0.55)/0.35, 0.0, 1.0);
-  vec2 wrong = (1.0 - grounded) * vec2(170.0, -95.0);
-  vec3 albGuess = bedMaterial(qx + wrong, rw, ember, (0.15 + 0.85*max(sharp*sharp, confident))*detailAA, steep);
-  // compute makes the guess vivid, not true
-  float lum = dot(albGuess, vec3(0.3,0.59,0.11));
-  albGuess = mix(vec3(lum), albGuess, 0.55 + 1.3*uVivid*sharp);
-  albGuess *= 0.92 + 0.35*uVivid*sharp;
-  float knowMat = clamp(matKnown, 0.0, 1.0);
-  vec3 alb = mix(albGuess, albTrue, knowMat);
-  if (uLens == 1) alb = mix(vec3(0.72,0.70,0.64), vec3(0.45,0.50,0.55), smoothstep(5.0, 60.0, depth));
+    float e = mix(1.5, 3.5, modelled*(1.0-acc*0.8));
+    vec2 dx = vec2(uHTex.x*e, 0.0), dz = vec2(0.0, uHTex.y*e);
+    float hx = H(qx + dx) - H(qx - dx), hz = H(qx + dz) - H(qx - dz);
+    vec3 bn = normalize(vec3(-hx, 2.0*e*15.0/2.5, -hz));
+    float steep = smoothstep(0.55, 0.85, 1.0 - bn.y);
+    float detailAA = 1.0 - smoothstep(1.5, 5.0, foot);
 
-  // seabed light: sun through the surface, caustics where shallow and clear
-  vec3 Ls = normalize(vec3(uSunDir.x, uSunDir.y*1.8, uSunDir.z));
-  float ndl = clamp(dot(bn, Ls), 0.0, 1.0);
-  float caus = caustics(qx, uTime) * exp(-depth*0.10) * (1.0 - smoothstep(0.10, 0.32, foot));
-  vec3 bedLit = alb * (0.30 + 0.85*ndl*sunVis) + alb * uSunCol * caus * 0.9 * sunVis * (0.4 + 0.6*measured);
+    vec3 albTrue = bedMaterial(qx, rw, ember, detailAA, steep);
+    vec3 alb = albTrue;
+    float guessW = clamp(modelled / max(known, 0.001) + seabedGap / max(known, 0.001), 0.0, 1.0);
+    if (guessW > 0.002) {
+      // the guess: shifted off the truth, doubled and soft; compute makes it single, sharp and vivid
+      vec2 wrong = (1.0 - grounded) * vec2(150.0, -90.0);
+      float sure = max(conf*conf, vivid);
+      vec3 g1 = bedMaterial(qx + wrong, rw, ember, (0.15 + 0.85*sure)*detailAA, steep);
+      vec2 dbl = vec2(34.0, -22.0) * (1.0 - sure);
+      vec3 g2 = bedMaterial(qx + wrong + dbl, rw, ember, (0.15 + 0.85*sure)*detailAA, steep);
+      vec3 albGuess = mix(g1, g2, 0.5*(1.0 - sure));
+      float lum = dot(albGuess, vec3(0.3,0.59,0.11));
+      // vivid: saturated, contrasty, a touch too warm: a confident picture, not a truer one
+      albGuess = mix(vec3(lum), albGuess, 0.55 + 2.4*vivid);
+      albGuess = mix(albGuess, (albGuess - lum)*1.8 + lum*vec3(1.30, 1.00, 0.58), vivid*0.95);
+      albGuess = max(albGuess, 0.0);
+      // a model trained hard draws its guess with confident isobaths: crisp contour lines every 4 m,
+      // laid on the shifted (wrong) seabed. Without compute the guess has no lines at all.
+      float dG = max(0.0, -H(qx + wrong)) / 4.0;
+      float cdl = abs(fract(dG) - 0.5) / max(fwidth(dG), 1e-4);
+      float cline = (1.0 - smoothstep(0.8, 1.8, cdl)) * (1.0 - smoothstep(0.35, 0.9, fwidth(dG)));
+      albGuess = mix(albGuess, albGuess * vec3(1.15, 0.78, 0.45), vivid * 0.55);   // the confident guess runs warm
+      albGuess = mix(albGuess, vec3(1.35, 0.95, 0.40), cline * vivid);
+      alb = mix(alb, albGuess, guessW);
+    }
+    if (uLens == 1) alb = mix(vec3(0.72,0.70,0.64), vec3(0.45,0.50,0.55), smoothstep(5.0, 60.0, depth));
 
-  // biology: life visible in known water
-  if (uLens == 4 || uLens == 0) {
-    float bio = kA.a * rw.x;
-    float school = smoothstep(0.72, 0.78, fbm3(qx*0.014 + vec2(uTime*0.02, 0.0))) * bio;
-    bedLit = mix(bedLit, bedLit*0.45, school*0.7*(uLens==4 ? 1.0 : 0.5));
+    vec3 Ls = normalize(vec3(uSunDir.x, uSunDir.y*1.8, uSunDir.z));
+    float ndl = clamp(dot(bn, Ls), 0.0, 1.0);
+    float caus = caustics(qx, uTime) * exp(-eff*0.05) * (1.0 - smoothstep(0.12, 0.40, foot));
+    float causK = measured / max(known, 0.001);
+    vec3 bedLit = alb * (0.30 + 0.85*ndl*sunVis) + alb * uSunCol * caus * 1.05 * sunVis * causK;
+
+    if (uLens == 4 || uLens == 0) {
+      float bio = kA.a * rw.x;
+      float school = smoothstep(0.72, 0.78, fbm3(qx*0.014 + vec2(uTime*0.02, 0.0))) * bio;
+      bedLit = mix(bedLit, bedLit*0.45, school*0.7*(uLens==4 ? 1.0 : 0.5));
+    }
+
+    vec3 sigClear = vec3(0.150, 0.034, 0.021);   // red goes first: turquoise to blue
+    vec3 sigGuess = vec3(0.150, 0.050, 0.034);
+    vec3 sig = mix(sigGuess, sigClear, measured / max(known, 0.001));
+    vec3 trans = exp(-sig * pathLen * 0.85);
+    float mFrac = measured / max(known, 0.001);
+    float deepK = smoothstep(16.0, 140.0, depth);
+    // deep measured water is dark and clear: its floor stays faintly visible far below, tinted blue
+    trans = max(trans, vec3(0.0, 0.10, 0.20) * deepK * mFrac);
+    vec3 clearScatter = mix(vec3(0.02, 0.20, 0.33), vec3(0.004, 0.085, 0.20), deepK);
+    vec3 veil = vec3(0.30, 0.52, 0.58);           // the model's milky guess
+    vec3 scatter = clearScatter;
+    // light shafts in measured water: brighter where the column is deep
+    float sh = shafts(P.xz, uTime) * (1.0 - trans.g) * sunVis;
+    scatter += vec3(0.04, 0.09, 0.09) * sh * (measured / max(known, 0.001));
+    vec3 inside = bedLit*trans + scatter*(1.0 - trans);
+    // the guess shimmers behind a milky veil that thins with accuracy and vanishes with compute
+    float shimmer = 0.5 + 0.5*sin(dot(P.xz, vec2(0.010, 0.030)) + uTime*0.8 + vnoise(P.xz*0.0035)*6.0);
+    float veilA = (1.0 - conf*0.55) * (0.45 + 0.35*shimmer) * (1.0 - vivid);
+    vec3 insideM = mix(inside, veil*(0.85+0.2*sunVis), veilA*0.72);
+    under = mix(inside, insideM, modelled / max(known, 0.001));
+    under *= mix(0.86, 1.0, sunVis);
+    under += vec3(0.0, 0.05, 0.05) * measured * exp(-depth*0.08) * sunVis;
   }
 
-  // absorption: clear water lets the seabed through; unknown water is opaque colour
-  vec3 sigClear = vec3(0.150, 0.034, 0.021);   // red goes first: turquoise to blue
-  vec3 sigGuess = vec3(0.190, 0.060, 0.040);
-  vec3 sig = mix(vec3(0.6), mix(sigGuess, sigClear, max(measured, confident*0.85)), clamp(measured + modelled, 0.0, 1.0));
-  vec3 trans = exp(-sig * (pathLen*0.6 + depth*0.6));
-  vec3 deepCol = vec3(0.020, 0.090, 0.36);      // ultramarine: what we do not know
-  vec3 clearScatter = vec3(0.03, 0.22, 0.36);
-  vec3 veil = vec3(0.10, 0.40, 0.52);           // the model's milky guess
-  vec3 scatter = mix(deepCol, clearScatter, measured);
-  // the guess shimmers: soft bands of milkiness drift across modelled water (a heat-haze, not a texture)
-  float shimmer = 0.5 + 0.5*sin(dot(P.xz, vec2(0.010, 0.030)) + uTime*0.8 + vnoise(P.xz*0.0035)*6.0);
-  scatter = mix(scatter, veil*(0.75+0.25*sunVis), modelled*(1.0 - acc*0.55)*0.75*(0.55 + 0.75*shimmer)*(1.0 - 0.8*confident));
-  vec3 under = bedLit*trans + scatter*(1.0 - trans);
-  // unknown deep colour holds its saturation under cloud only a little
-  under *= mix(0.86, 1.0, sunVis);
-  // known water lightly glows turquoise in the shallows
-  under += vec3(0.0, 0.05, 0.05) * measured * exp(-depth*0.08) * sunVis;
+  // ---------------- unknown: opaque, matte enamel. No seabed, no depth, no caustics.
+  // pewter, not ocean: unknown water carries no colour of its own, so it cannot be read as deep.
+  // Colour (turquoise to ultramarine) belongs to water we have seen into. Closed water is darker slate.
+  float mott = vnoise(P.xz*0.0016) * 0.6 + vnoise(P.xz*0.0055) * 0.4;
+  float lockA = 1.0 - smoothstep(0.25, 0.75, unlockedW);   // closed water; fades as the ridge opens during the flood
+  vec3 unk = mix(vec3(0.112, 0.138, 0.192), vec3(0.052, 0.040, 0.078), lockA) * (0.94 + 0.12*mott);
+  float sheenF = pow(1.0 - max(dot(Nm, V), 0.0), 4.0);
+  vec3 sheenCol = mix(uHorizon, uZenith, 0.25) * 0.9;
+  vec3 unkCol = mix(unk, sheenCol, sheenF*0.55);
+  vec3 Hm = normalize(V + uSunDir);
+  unkCol += uSunCol * pow(max(dot(Nm, Hm), 0.0), 18.0) * 0.045 * sunVis;   // a flat, broad sheen
+  unkCol *= mix(0.9, 1.0, sunVis);
 
   // provenance: partner's samples ringed in their colour
   float prov = kB.b;
-  float ring = smoothstep(0.15, 0.45, prov) * (1.0 - smoothstep(0.55, 0.9, prov));
-  under = mix(under, vec3(0.95, 0.42, 0.30), ring*0.85*(uLens==0||uLens==3 ? 1.0 : 0.0));
-
-  // the survey front during the month: a bright seam where the water is clearing right now
-  under = mix(under, vec3(1.0, 0.93, 0.62) * 1.3, floodFront * 0.85);
-
-  // pencil hatching over future water: our yellow, or coral where it is the partner's samples
-  if (pen > 0.0) {
-    vec3 penCol = mix(uOurs, vec3(0.94, 0.39, 0.29), step(0.5, provF));
-    float hp = dot(P.xz, normalize(vec2(0.62, 0.78))) / 34.0;
-    float hw = fwidth(hp);
-    float hatch = 1.0 - smoothstep(0.18 - hw, 0.18 + hw, abs(fract(hp) - 0.5) * 2.0 - 0.62);
-    hatch *= 1.0 - smoothstep(0.25, 0.6, hw);   // fade when the lines would alias
-    under = mix(under, under * 1.08 + penCol * 0.10, pen * 0.6);
-    under = mix(under, penCol * 1.1, hatch * pen * 0.55);
-    float edge = clamp(fwidth(pen) * 1.6, 0.0, 1.0);
-    under = mix(under, penCol * 1.2, edge * 0.9);
-  }
+  float pring = smoothstep(0.15, 0.45, prov) * (1.0 - smoothstep(0.55, 0.9, prov));
+  under = mix(under, vec3(0.95, 0.42, 0.30), pring*0.85*(uLens==0||uLens==3 ? 1.0 : 0.0));
 
   // currents: streaks on the surface where measured; soft and wavering where modelled
   float curKnown = kA.b;
@@ -378,23 +428,66 @@ void main(){
   float streakN = vnoise(vec2(sAcross*0.05, sAlong*0.0045 - uTime*0.05));
   float crisp = smoothstep(0.80, 0.86, streakN);
   float softS = smoothstep(0.62, 0.95, vnoise(vec2(sAcross*0.03 + sin(uTime*0.7+sAlong*0.01)*0.6, sAlong*0.004 - uTime*0.05)));
-  float curField = rw.y * (crisp*curKnown*uFresh + softS*curModel*0.45*clamp((curAcc-0.6)/0.3,0.0,1.0));
+  float curField = rw.y * (crisp*curKnown*uFresh + softS*curModel*0.45*clamp((curAcc-0.6)/0.3,0.0,1.0)) * known;
   if (uLens == 2) curField = (crisp*curKnown + softS*curModel*0.6) * min(1.0, rsum);
 
-  // reflection
+  // reflection (only known water is glassy)
   float cosT = max(dot(N, V), 0.0);
   float F = 0.02 + 0.98*pow(1.0 - cosT, 5.0);
-  F *= mix(0.62, 0.42, measured);  // a stylised hand: known water lets you see through more
+  F *= 0.46;
   vec3 R = reflect(-V, N); R.y = abs(R.y) + 0.02;
   vec3 refl = skyColor(P, normalize(R));
-  vec3 col = mix(under, refl, F);
-
-  // sun glitter
+  vec3 colK = mix(under, refl, F);
+  // option B's confident guess shows through the surface glare too: the guessed Banks glow amber,
+  // saturated and sure of themselves, over a floor that sits 170 m off the truth
+  float vivW = vivid * clamp((modelled + seabedGap) / max(known, 0.001), 0.0, 1.0);
+  colK = mix(colK, colK*vec3(1.34, 0.95, 0.40) + vec3(0.12, 0.06, -0.03), vivW * 0.78);
   vec3 Hh = normalize(V + uSunDir);
   float spec = pow(max(dot(N, Hh), 0.0), 520.0) * 9.0 + pow(max(dot(N, Hh), 0.0), 60.0)*0.18;
-  col += uSunCol * spec * sunVis;
+  colK += uSunCol * spec * sunVis;
+  colK += vec3(0.85,0.95,1.0) * curField * 0.20 * (1.0 - smoothstep(1500.0, 5000.0, dist));
 
-  col += vec3(0.85,0.95,1.0) * curField * 0.20 * (1.0 - smoothstep(1500.0, 5000.0, dist));
+  vec3 col = mix(unkCol, colK, known);
+
+  // ---- the clarity front: a crisp, lit edge where measured water meets the rest
+  float fadeFar = 1.0 - smoothstep(6000.0, 14000.0, dist);
+  vec3 frontCol = (lensRival > 0.5 ? uRivalTint*1.25 + 0.18 : vec3(1.0, 0.86, 0.50));   // our line: pale gold, drawn, not surf
+  col = mix(col, col*1.10 + vec3(0.03, 0.06, 0.06), rim * 0.6 * unlocked);
+  col = mix(col, frontCol * (0.85 + 0.25*sunVis), frontLine * 0.92 * unlocked * fadeFar);
+  // a soft darker lip on the unknown side makes the clear water read as cut into the opaque sea
+  float lip = smoothstep(0.18, 0.5, rawM) * (1.0 - smoothstep(0.5, 0.52, rawM));
+  col = mix(col, col*0.78, lip * 0.5 * unlocked);
+  // closed water is drawn as a chart draws a restricted area: magenta hatching that lifts when it opens
+  float hp = dot(P.xz, vec2(0.7071, 0.7071)) / 80.0;
+  float hd = abs(fract(hp) - 0.5) / max(fwidth(hp), 1e-5);
+  float hline = (1.0 - smoothstep(0.6, 1.6, hd)) * (1.0 - smoothstep(0.06, 0.25, fwidth(hp)));
+  col = mix(col, vec3(0.62, 0.12, 0.30), hline * 0.65 * lockA);
+  // and its limit as a magenta line, legible from the harbour; it goes when the ridge opens
+  float fwL = max(fwidth(unlockedW), 1e-4);
+  float lockEdge = 1.0 - smoothstep(0.8, 2.2, abs(unlockedW - 0.5) / fwL);
+  col = mix(col, vec3(0.85, 0.20, 0.45), lockEdge * 0.9);
+  // modelled water's edge: soft and doubled, never a line
+  float mEdge = 1.0 - smoothstep(0.0, 2.5, abs(modelledRaw - 0.35) / max(fwidth(modelledRaw), 1e-4));
+  col = mix(col, col*1.12 + vec3(0.02,0.05,0.05), mEdge * 0.35 * (1.0 - measured) * fadeFar);
+
+  // the survey front during the month: the water clears behind the hull, with a bright seam
+  col = mix(col, vec3(1.0, 0.95, 0.70) * 1.35, floodSeam * 0.9);
+
+  // pencil (preview) and ink (committed) over the water this future would clear
+  if (pen > 0.0) {
+    vec3 penCol = mix(uOurs, vec3(0.94, 0.39, 0.29), step(0.5, provF));
+    float hp = dot(P.xz, normalize(vec2(0.62, 0.78))) / 30.0;
+    float hw = fwidth(hp);
+    float hatch = 1.0 - smoothstep(0.18 - hw, 0.18 + hw, abs(fract(hp) - 0.5) * 2.0 - 0.62);
+    hatch *= 1.0 - smoothstep(0.25, 0.6, hw);
+    float fwP = max(fwidth(pen), 1e-4);
+    float pIn = smoothstep(0.5 - fwP*0.7, 0.5 + fwP*0.7, pen);
+    float pLine = 1.0 - smoothstep(0.6, 1.9, abs(pen - 0.5) / fwP);
+    float ink = uInk;
+    col = mix(col, col*0.85 + penCol*0.22, pIn * (0.55 + 0.25*ink));
+    col = mix(col, penCol * 1.1, hatch * pIn * mix(0.5, 0.75, ink));
+    col = mix(col, penCol * 1.25, pLine * mix(0.85, 1.0, ink));
+  }
 
   // foam at shores and on the banks' crests
   float shallow = -h0;
@@ -403,11 +496,11 @@ void main(){
   float foam = foamBand * smoothstep(0.35, 0.7, fn + foamBand*0.35);
   col = mix(col, vec3(0.96,0.98,1.0)*(0.75+0.25*sunVis), foam*0.85);
 
-  // rival lens tint
+  // rival lens: their knowledge as their own clear water, tinted in their colour
   if (lensRival > 0.5) {
-    col = mix(col, col*uRivalTint*1.6, 0.35*(1.0-measured));
-    float rEdge = clamp(fwidth(measured) * 1.4, 0.0, 1.0);
-    col = mix(col, uRivalTint*1.5 + 0.08, rEdge * 0.9);
+    // their clear water wears their colour: a stained glass, not a pale copy of ours
+    vec3 stained = mix(col*0.55, uRivalTint*1.35 + col*0.30, 0.62);
+    col = mix(col, stained, measured*0.82);
   }
 
   col = aerial(col, dist);

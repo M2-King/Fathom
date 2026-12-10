@@ -104,7 +104,7 @@ function landSD(x, z) {
   f = Math.max(f, 72 - Math.hypot(x + 320, z + 2780) + 22 * fbm(x * 0.02, z * 0.02, 2));
   // far NE coast (Abyssal's shore)
   const fe = 320 * fbm(z * 0.0012, 2.5, 4);
-  f = Math.max(f, Math.min(x - (2950 + fe), -(z + 5150) + 0.4 * (x - 2950)));
+  f = Math.max(f, Math.min(x - (2950 + fe), -(z + 5150) + 0.4 * (x - 2950) + 300 * fbm(x * 0.0013, 9.1, 4)));
   // far N coast behind Ember, low
   f = Math.max(f, -(z + 8600) + 260 * fbm(x * 0.001, 7, 3));
   // mole as land so the shader foams along it
@@ -112,6 +112,9 @@ function landSD(x, z) {
   for (let i = 0; i < M.length - 1; i++) f = Math.max(f, capsule(x, z, M[i][0], M[i][1], M[i + 1][0], M[i + 1][1], 12));
   // volcanoes
   for (const v of VOLCANOES) f = Math.max(f, v[2] * 0.55 - Math.hypot(x - v[0], z - v[1]) + 60 * fbm(x * 0.006, z * 0.006, 3));
+  // no land touches the edge of the world: far coasts curl back into open sea
+  const edge = Math.min(x - WORLD.x0, WORLD.x1 - x, z - WORLD.z0) - 650 + 220 * fbm(x * 0.0017 + 2, z * 0.0017, 3);
+  f = Math.min(f, edge);
   return f;
 }
 
@@ -193,7 +196,7 @@ export const SURVEY_FROM = { shelf: 1, halde: -1, vesper: -1, corran: -1, ember:
 
 // anchor points (x, z) for things in the world
 export const ANCHOR = {
-  camHome: { pos: [-120, 430, 1700], look: [-80, 0, -1600] },
+  camHome: { pos: [-120, 380, 1600], look: [-80, 0, -1900] },
   kittiwake: [-110, 640],
   skua: [760, -4380],
   gliders: [380, -470],

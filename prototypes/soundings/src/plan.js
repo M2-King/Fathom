@@ -134,16 +134,20 @@ export class Plan {
   toLogical(e) { const v = this.view; return { x: (e.clientX - v.ox) / v.k, y: (e.clientY - v.oy) / v.k }; }
   bindInput() {
     const cv = this.cv;
-    cv.addEventListener('pointerdown', (e) => { if (this.fold) return; const p = this.toLogical(e); this.drag = { x: p.x, y: p.y, moved: false }; cv.setPointerCapture(e.pointerId); });
+    cv.addEventListener('pointerdown', (e) => { if (this.fold) return; const p = this.toLogical(e); cv.setPointerCapture(e.pointerId);
+      const hull = this.hullAt(p); if (hull) { this.drag = { x: p.x, y: p.y, moved: false, hull, at: p }; return; }
+      this.drag = { x: p.x, y: p.y, moved: false }; });
     cv.addEventListener('pointermove', (e) => {
       const p = this.toLogical(e); const wx = WX(p.x), wy = WY(p.y);
       const r = elevAt(wx, wy) > 0 ? null : regionAt(wx, wy); const hr = r ? r.id : null; if (hr !== this.hoverRegion) { this.hoverRegion = hr; }
-      cv.style.cursor = this.drag ? 'grabbing' : 'grab';
+      const hov = !this.drag && this.hullAt(p); cv.style.cursor = this.drag ? 'grabbing' : hov ? (this.canSail(hov) ? 'grab' : 'not-allowed') : 'grab';
       if (!this.drag) return; if (Math.hypot(p.x - this.drag.x, p.y - this.drag.y) > 5) this.drag.moved = true;
+      if (this.drag.hull) { this.drag.at = p; this.drag.region = hr; this.labelsDirty = true; return; }
       if (this.drag.moved) this.swing(Math.atan2(wy - HOME.y, wx - HOME.x));
     });
     cv.addEventListener('pointerup', (e) => {
       const d = this.drag; this.drag = null; if (!d) return;
+      if (d.hull) { this.labelsDirty = true; if (d.moved && d.region) this.assign(d.hull, d.region); else if (!d.moved) this.api.toast(this.hullNote(d.hull)); return; }
       if (!d.moved) { const wx = WX(d.x), wy = WY(d.y); const r = elevAt(wx, wy) > 0 ? null : regionAt(wx, wy); if (r) this.swing(angleThrough(r.id)); }
       this.labelsDirty = true;
     });
@@ -151,6 +155,21 @@ export class Plan {
     cv.addEventListener('wheel', (e) => { e.preventDefault(); if (e.deltaY < 0) this.pushIn(); }, { passive: false });
   }
   swing(a) { a = clamp(a, ANG_MIN, ANG_MAX); this.api.setAngle(a); this.labelsDirty = true; }
+  // ---- drag a hull to a region: the order the sim calls assign ----
+  hullAt(p) { const s = this.app.game.state; for (const v of s.fleet) { if (v.kind !== 'vessel') continue; const q = A.planPos(this.app.start, this.app.start.fleet.find(x => x.id === v.id) || v) || A.planPos(s, v); if (q && Math.hypot(LX(q.x) - p.x, LY(q.y) - p.y) < 22) return v.id; } return null; }
+  canSail(id) { const v = A.vessel(this.app.game.state, id); return v && ['in-port', 'idle', 'surveying'].includes(v.status) && !(this.app.orders || []).some(o => o.vessel === id); }
+  hullNote(id) { const v = A.vessel(this.app.game.state, id); return v.status === 'maintenance' ? `${v.name} is in refit for ${v.maintenanceLeft} more ${v.maintenanceLeft === 1 ? 'moon' : 'moons'}.` : `Drag ${v.name} to a stretch of water to send her there.`; }
+  assignOrder(id, region) { // Petrel to the Banks is the month's question, answered as the preset; any other water is a bathymetry survey
+    const s = this.app.game.state; const opt = this.app.game.decision.options[0];
+    if (id === 'petrel' && region === 'vesper' && !s.decided && !(this.app.orders || []).some(o => ['route', 'lease', 'trade'].includes(o.kind))) return { kind: 'route', preset: 'A', actions: opt.actions, stay: opt.actions[0].turns, vessel: id };
+    return { kind: 'assign-' + id, vessel: id, actions: [{ type: 'assign', vessel: id, region, domain: 'bathymetry', turns: 3 }] };
+  }
+  assign(id, region) {
+    const st = A.region(this.app.game.state, region); if (!st) { this.api.toast('That water is outside the survey.'); return; }
+    if (!st.unlocked) { this.api.toast(`${REGION[region].name} is closed water${A.unlockTier(this.app.game.state, region) ? ` until tier ${A.unlockTier(this.app.game.state, region)}` : ''}.`); return; }
+    if (!this.canSail(id)) { this.api.toast(this.hullNote(id)); return; }
+    const res = this.api.order(this.assignOrder(id, region)); this.api.toast(res ? res.msg : ''); this.labelsDirty = true;
+  }
   pushIn() { if (this.fold) return; this.fold = { t0: performance.now() }; this.labels.hideAll(); }
 
   // ---- per frame ----
@@ -174,6 +193,10 @@ export class Plan {
     this.drawContracts(g, s, t);
     this.drawRivals(g, s, t);
     this.drawFleet(g, s, t);
+    if (this.drag && this.drag.hull && this.drag.moved) { const v0 = A.vessel(s, this.drag.hull); const q = A.planPos(app.start, app.start.fleet.find(x => x.id === v0.id) || v0) || A.planPos(s, v0);
+      const ok = this.drag.region && A.region(s, this.drag.region) && A.region(s, this.drag.region).unlocked && this.canSail(this.drag.hull);
+      g.save(); g.strokeStyle = ok ? P.ink2 : P.warn; g.lineWidth = 2; g.setLineDash([6, 5]); g.beginPath(); g.moveTo(LX(q.x), LY(q.y)); g.lineTo(this.drag.at.x, this.drag.at.y); g.stroke(); g.setLineDash([]);
+      drawTopHull(g, this.drag.at.x, this.drag.at.y, Math.atan2(this.drag.at.y - LY(q.y), this.drag.at.x - LX(q.x)), 28, null, ok ? P.ink2 : P.warn, true); g.restore(); }
     g.save(); if (this.lens) g.globalAlpha *= 0.55; this.drawBeam(g, app.angle, t); g.restore();
     this.drawHome(g, t);
     g.restore();
@@ -292,9 +315,12 @@ export class Plan {
     L({ id: 'pl-home', html: `<span class="co">${co.name}</span><br><span class="sub">the lantern and its hall</span>`, x: LX(HOME.x) + 14, y: LY(HOME.y) - 30, anchor: 'bl', pri: 96 });
     for (const r of REGIONS) {
       const st = A.region(s, r.id); const inSim = !!st; const locked = st && !st.unlocked;
-      const sub = inSim ? (locked ? 'opens at tier 3' : `${pct(st.coverage.bathymetry)} sounded`) : 'unclaimed water';
+      const sub = inSim ? (locked ? (A.unlockTier(app.game.state, st.id) ? `opens at tier ${A.unlockTier(app.game.state, st.id)}` : 'closed') : `${pct(st.coverage.bathymetry)} sounded`) : 'unclaimed water';
       L({ id: 'pr-' + r.id, html: `<span class="wn">${r.name}</span><br><span class="sub">${sub}</span>`, x: LX(r.cx), y: LY(r.cy), anchor: 'c', pri: inSim ? 88 : 50, cls: 'region plan' + (inSim ? '' : ' faint') });
     }
+    if (this.drag && this.drag.hull && this.drag.moved) { const v0 = A.vessel(s, this.drag.hull); const r = this.drag.region; const st = r && A.region(s, r);
+      const o = r ? this.assignOrder(v0.id, r) : null; const t2 = !r ? 'over open water to send her' : !st ? 'outside the survey' : !st.unlocked ? `closed water${A.unlockTier(s, r) ? ` until tier ${A.unlockTier(s, r)}` : ''}` : !this.canSail(v0.id) ? (v0.status === 'maintenance' ? `in refit, ${v0.maintenanceLeft} more` : 'already ordered this month') : o.preset ? `${o.stay} moons on the seabed, the month's question answered` : `a bathymetry survey, ${o.actions[0].turns} moons`;
+      L({ id: 'pl-drag', html: `<b>${v0.name} to ${r && REGION[r] ? REGION[r].name : '…'}</b><br><span class="sub">${t2}</span>`, x: this.drag.at.x + 22, y: this.drag.at.y + 10, anchor: 'tl', pri: 101, force: true }); }
     // the cut, and how to use it
     const b = beam(app.angle); const sp = spans(b).map(x => REGION[x.id].name);
     L({ id: 'pl-beam', html: `<span class="hint">drag to swing the cut · scroll in to descend</span><br><span class="sub">through ${sp.join(', ')}</span>`, x: this.beamEnd ? this.beamEnd.x - 14 : 1700, y: this.beamEnd ? this.beamEnd.y + 16 : 600, anchor: 'tr', pri: 94, maxW: 420, alts: [[0, -40, 'br']] });
@@ -310,9 +336,9 @@ export class Plan {
     }
     if (lens === 'contracts') {
       const vw = A.contract(s, 'vesper-wind'), hs = A.contract(s, 'halde-shipping'), cc = A.contract(s, 'corran-cable'), pp = A.contract(s, 'tidewatch-port');
-      const pv = onHome('vesper', 0.5); L({ id: 'pc-vw', html: `<b>Wind siting</b> ${vw.payout.toFixed(1)}M<br><span class="sub">${vw.status === 'bidding' ? `bid closes moon ${vw.deadline} · Bedrock and Tidewatch at 80%` : vw.status}</span>`, x: LX(pv.x), y: LY(pv.y) - 26, anchor: 'b', pri: 96 });
+      const pv = onHome('vesper', 0.5); L({ id: 'pc-vw', html: `<b>Wind siting</b> ${vw.payout.toFixed(1)}M<br><span class="sub">${vw.status === 'bidding' ? `bid closes moon ${vw.deadline} · ${A.needsText(app.game.state, vw)}` : vw.status}</span>`, x: LX(pv.x), y: LY(pv.y) - 26, anchor: 'b', pri: 96 });
       const ph = onHome('halde', 0.6); L({ id: 'pc-hs', html: `<b>Halde shipping</b> ${hs.perTurn.toFixed(2)}M a moon<br><span class="sub">${hs.status === 'active' ? `renews moon ${hs.renewsAt}` : hs.status}</span>`, x: LX(ph.x), y: LY(ph.y) + 28, anchor: 't', pri: 95 });
-      const pc = onHome('corran', 0.5); L({ id: 'pc-cc', html: `<b>Corran cable</b> ${cc.payout.toFixed(1)}M<br><span class="sub">${cc.bidders.includes('player') ? 'our bid' : 'not bidding'} · needs half the trench charted</span>`, x: LX(pc.x) + 70, y: LY(pc.y) + 200, anchor: 'tl', pri: 95 });
+      const pc = onHome('corran', 0.5); L({ id: 'pc-cc', html: `<b>Corran cable</b> ${cc.payout.toFixed(1)}M<br><span class="sub">${cc.bidders.includes('player') ? 'our bid' : 'not bidding'} · needs ${A.needsText(app.game.state, cc)}</span>`, x: LX(pc.x) + 70, y: LY(pc.y) + 200, anchor: 'tl', pri: 95 });
       if (pp) L({ id: 'pc-pp', html: `<b>Port pilotage</b> ${pp.perTurn.toFixed(2)}M a moon`, x: LX(A.PORT.x) + 34, y: LY(A.PORT.y) + 30, anchor: 'tl', pri: 95 });
     }
     if (lens === 'rivals') {
